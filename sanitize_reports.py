@@ -70,7 +70,19 @@ NOISY_NAMES = {"root", "user", "runner", "localhost"}
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
-# Shield kind -> (label shown in the output, counter name); every kind not listed is a plain token.
+# Shield kind -> (label shown in the output, counter name). Every kind the core can emit is listed (TRDD-L1I0FP5T step B2).
+# WHY the explicit lists: an unmapped kind silently falls to TOKEN_LEGACY below. ssh-public-key is new since janitor 90aabbf0 (the old SSH rule gave the ssh label and counter). TOKEN_KINDS get the token label and counter:
+# measured on the old tree (scripts_dev/aws_probe.py), aws-secret-key assignments already came out as [REDACTED TOKEN] / token, so no kind outside the cred group changes label or counter; for kinds the old Python rules never covered the token label is the fallback.
+TOKEN_LEGACY = ("[REDACTED TOKEN]", "token")
+TOKEN_KINDS = (
+    "anthropic-key", "aws-access-key", "aws-session-token", "digitalocean-oauth-token", "digitalocean-pat", "digitalocean-refresh-token",
+    "docker-pat", "github-token", "gitlab-agent-token", "gitlab-cicd-job-token", "gitlab-deploy-token", "gitlab-feature-flag-client-token",
+    "gitlab-feed-token", "gitlab-incoming-mail-token", "gitlab-oauth-app-secret", "gitlab-pat", "gitlab-runner-registration-token",
+    "gitlab-runner-token", "gitlab-scim-token", "gitlab-trigger-token", "gitlab-workspace-token", "google-api-key", "google-oauth-access-token",
+    "google-oauth-client-secret", "google-oauth-refresh-token", "huggingface-token", "jwt", "npm-token", "openai-key", "pypi-token",
+    "sendgrid-key", "slack-app-token", "slack-config-token", "slack-token", "slack-webhook", "stripe-key",
+    "aws-secret-key",
+)
 LEGACY_KINDS = {
     "private-key": ("[REDACTED PRIVATE KEY]", "key"),
     "bearer-token": ("[REDACTED]", "bearer"),
@@ -80,8 +92,9 @@ LEGACY_KINDS = {
     "gitlab-session-cookie": ("[REDACTED]", "cred"),
     "xml-password": ("[REDACTED]", "cred"),
     "npmrc-auth-token": ("[REDACTED]", "cred"),
+    "ssh-public-key": ("[REDACTED SSH KEY]", "ssh"),
+    **dict.fromkeys(TOKEN_KINDS, TOKEN_LEGACY),
 }
-TOKEN_LEGACY = ("[REDACTED TOKEN]", "token")
 
 
 def cred_repl(m: re.Match[str]) -> str:

@@ -12,6 +12,13 @@ import type { Rule } from './rule'
 // Measured in the plugin engine: this header class, unit 'A ', observed with no miss up to 6,291,456 iterations (a header of
 // 12,582,923 characters, the header alone).
 export const privateKey: Rule = { kind: 'private-key', pattern: /-----BEGIN ((?! )(?![A-Z0-9 ]*  )[A-Z0-9 ]*(?<= )PRIVATE KEY(?: BLOCK)?)-----[\s\S]*?(?:-----END \1-----|$)/g }
+
+// WHY ssh-public-key (TRDD-L1I0FP5T): report-sanitizer hides `ssh-rsa AAAA...` blobs and the shield did not, so a row that passed the shield could still be hidden by the sanitizer. The blob is group 1; the algorithm name stays visible, like every
+// other rule keeps its context. WHY linear: the algorithm is a fixed literal list, one `\s+` run and one class loop follow it, and nothing after the loop can fail, so there is no backtracking past the whitespace run.
+// Prose such as "the ssh-rsa algorithm" has no AAAA blob after the name and stays visible. Runs right after privateKey: nothing inside a key blob should be matched by another rule first.
+// WHY no leading \b or lookbehind: a rule that starts with one misses a key right after a backslash-n in a JSON string, after %22 or after a backslash-t (KNOWN-MISSES.md escape-boundary, TRDD-5VZTPXBJ, pinned by the rule count in tests/known-misses.test.ts); the unanchored literal hides it there, and a prefix glued to the name only hides more.
+export const sshPublicKey: Rule = { kind: 'ssh-public-key', pattern: /(?:ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-nistp\d+)\s+(AAAA[A-Za-z0-9+/=]+)/g, group: 1 }
+
 // WHY the jwt rule is anchored at the start of a run of token characters, tests the tail once, and only then looks for the
 // token start (TRDD-A7RII4DN): the old rule, /\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ.../g, tried every eyJ inside a run, and `-` is both a token
 // character and a \b boundary, so a run of `eyJ-` repeated had n/4 starts and each one scanned to the end of the run: n * n / 4
@@ -41,3 +48,9 @@ export const jwt: Rule = { kind: 'jwt', pattern: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-
 // ('jwt tokens with shorter segments ...') pins the spans, the superset against a copy of jwt, the floors, the timing and the context table (pass order).
 export const jwtWide: Rule = { kind: 'jwt', pattern: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})[A-Za-z0-9_-]*?(?<![A-Za-z0-9_])(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})/g, group: 1 }
 export const bearerToken: Rule = { kind: 'bearer-token', pattern: /\b(?:Authorization|Proxy-Authorization)["']?\s*[:=]\s*["']?(?:Bearer|Basic|token|Token)\s+([A-Za-z0-9._~+/=-]{16,})/g, group: 1 }
+// WHY a second, bare Bearer rule (TRDD-L1I0FP5T, 2026-11-16): owner order "they most cover the same set of secrets types", so the shield hides what the report sanitizer hides (sanitize_reports.py BEARER: the word Bearer, any case, whitespace, 8 or more of [A-Za-z0-9._~+/=-] holding a digit). bearerToken above needs an Authorization header and 16 characters; this one has neither, so `Bearer <value>` in a log line, a curl command or prose is hidden too, and an Authorization value of 8-15 characters is now hidden. The digit lookahead keeps prose such as "Bearer authentication" visible.
+// It runs right after bearerToken (the last TOKENS entry): an Authorization-led value is already a marker by then, and `[` is not in the value class, so no value is hidden twice and its kind stays as before. Every provider rule runs first, so a provider kind wins on the same value.
+// WHY no leading \b or lookbehind (TRDD-5VZTPXBJ; same precedent as sshPublicKey, 90aabbf0): a \b-led rule misses a value right after a backslash-n in a JSON string, after %22 or after a backslash-t (KNOWN-MISSES.md escape-boundary), so this rule must not join that defect; the unanchored word hides it there, and tests/known-misses.test.ts keeps its led count at 23. Accepted over-hide: a value after a word ending in "bearer" (for example "forbearer 1abc2def") is hidden too. Accepted over-hide: a sentence-final period after the value is swallowed into the marker, because the value class includes "." like the sanitizer's.
+// Linear: one literal, one whitespace run, a lookahead that scans one class run once, then a class loop; nothing after the loop can fail.
+// Measured candidates (measured 2026-11-16 for TRDD-L1I0FP5T) in 95,006 plugin-cache files and 4,891,492 code-tree files: bare Bearer with a digit 27 matches in the cache and 208 in the code tree; Authorization values of 8-15 characters 15 and 1043; mostly docs and tests. Accepted over-hide: such placeholders are hidden.
+export const bearerBare: Rule = { kind: 'bearer-token', pattern: /Bearer\s+((?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{8,})/gi, group: 1 }
