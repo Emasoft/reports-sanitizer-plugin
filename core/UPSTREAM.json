@@ -1,9 +1,9 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "hooks/secret-shield",
-  "commit": "49a9d17126092592dd4b580baa8f72bf9ba891e4",
+  "commit": "e05a7f19759145a5885266f62e75c086450bf2ba",
   "files": {
-    "KNOWN-MISSES.md": "3d7b1a73e24daea0feaa09da4b262ea4b8c8bfeccd38cff7019c76342f006be8",
+    "KNOWN-MISSES.md": "eb5cb43b4cbcba09293da025e2c0da02d26eb8f2ba8d35659cb9127147e87b5a",
     "home.ts": "edcd2b4a9a5888f3cbe9f963201d3dba3a9d8a250f6eefb8a985697c41bcbd62",
     "tests/home.test.ts": "639c3cd75adc9a061d75683b258a0403e5ca67ad62fd9b5a1f7216e3f8171619",
     "LICENSE": "e0c3e47d1089ea209e135856ead263ecfe3d10a5187bd9db34194722c3038ade",
@@ -13,16 +13,16 @@
     "rules/cloud.ts": "39623e7d83ce73ad05ef0869542c6455ee4b037112a1ce8ab2fa4574029480cb",
     "rules/code-hosts.ts": "6389c6650262bebcf542d156c30e767a6524eec1ea1653569bf4336d066d9f60",
     "rules/dev-services.ts": "ad5c15cd1c564c5799af92a96595d46c5ea18b6c87d729d2e131d52be3b97053",
-    "rules/key-material.ts": "437504cdef95e829899716f913508b7f6af8c1760949a96de9c840af3333a9e9",
+    "rules/key-material.ts": "aa6d6745f347177cbe29ca728078a400c61572cf39a7b961539fa5c923603bfc",
     "rules/messaging-payments.ts": "5df6fa9ec77a8e5c665bdd57980b23198d2191ae673779dbede2a63bb46ca592",
     "rules/rule.ts": "0aec01209286dfd7992db2db82eb271ef4dccf26ad31b984c27bd5604c6e9cca",
     "tests/incident.test.ts": "19b3ea7731f663ea79c8a305c63a8db7b7f274db2e642a0cb11f376e0f2a5a67",
-    "tests/known-misses.test.ts": "850b919a46a4e10deca41cad8d6686e764f0e0cec8b6ac4d2c885b82d37a62b6",
+    "tests/known-misses.test.ts": "e6b27c7dbbf2fd7c427900a4e760ea85a4e85fcbceada25cb9b6173176337c34",
     "tests/load/old-quadratic.ts": "c3a29269a8c0442bf1ecf39c8bee275486d38652bc40106fcf6d4d31128c0d69",
     "tests/load/probe.load.ts": "36bfe3569b9437a254eb2fe75dfa37c41d34d09104dab5fc2529e2168991bcd4",
     "tests/load/timing.ts": "1d5b025002e77f513add636425ffb7412820cd0f77318f94db9618402872bcb0",
     "tests/over-bound-json.test.ts": "f6b887c4b125a6eef5be43bec20813f6225c8a508006e16affb3e13b7e0863d9",
-    "tests/patterns.test.ts": "c0dfdf98f21c821d8e8434da3207633312d55bbcabe12c607b1d9efbabd6407d",
+    "tests/patterns.test.ts": "144aa9736808692873cd1e9ee308d25484a8e4548d2f5837c313c45295cbdac9",
     "tests/url-password-walk.test.ts": "f63df52dcb75481e71ba67dce545ea06cc31031d51f2b9e4af784b72c3052fea"
   }
 }

@@ -74,6 +74,13 @@ def test_b_bearer_and_ssh(tmp_path: Path) -> None:
     assert "AAAAC3" not in out
 
 
+def test_b_bearer_does_not_cross_a_line_break(tmp_path: Path) -> None:
+    """Rule b: a line ending in Bearer leaves the next line alone; a same-line Bearer value is still hidden."""
+    value = "abcdefg" + "1"
+    out = sanitize(tmp_path, f"curl -H Bearer\n/opt/x1/y\nBearer {value}\n")
+    assert out == "curl -H Bearer\n/opt/x1/y\nBearer [REDACTED]\n"
+
+
 def test_c_credential_assignments(tmp_path: Path) -> None:
     """Rule c: credential values redacted in k=v, k: v and JSON forms; counters untouched."""
     src = (

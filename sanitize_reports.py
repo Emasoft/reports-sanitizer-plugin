@@ -51,7 +51,8 @@ TOKENS = re.compile(
     r")"
 )
 # A Bearer value must contain a digit, otherwise prose such as "Bearer authentication" would match.
-BEARER = re.compile(r"\b(Bearer)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
+# WHY [ \t]+ and not \s+ between Bearer and the value (TRDD-L1I0FP5T, same fix as janitor 9c9a2b30): \s crossed line breaks, so a path or a name at the start of the next line was masked and the two lines were joined. Accepted miss: a real token wrapped onto the next line after "Bearer" stays visible.
+BEARER = re.compile(r"\b(Bearer)[ \t]+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 SSH = re.compile(r"(?:ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-nistp\d+)\s+AAAA[A-Za-z0-9+/=]+")
 CRED = re.compile(
     r"(?P<pre>(?<![A-Za-z0-9])(?P<q>[\"\x27]?)(?:[A-Za-z0-9]+[_-])*"
