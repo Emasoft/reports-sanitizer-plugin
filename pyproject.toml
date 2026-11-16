@@ -1,0 +1,16 @@
+[project]
+name = "report-sanitizer"
+version = "0.1.0"
+description = "Redact secrets, private paths and identity from report folders"
+requires-python = ">=3.12"
+license = "MIT"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
