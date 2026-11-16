@@ -111,13 +111,12 @@ def test_e_emails(tmp_path: Path) -> None:
 
 
 def test_f_project_root_and_plugin_paths_stay(tmp_path: Path) -> None:
-    """Rule f: a project-root path, its Claude slug and a plugin-cache path stay as written, also when --project-root names the root."""
+    """Rule f: a project-root path, its Claude slug and a plugin-cache path stay as written."""
     root = "/opt/proj"
     src = f"file {root}/src/a.py\n/opt/plugins/cache/x/1.0.0/hooks.json\n/opt/data/plug/state.json\n/x/.claude/projects/-opt-proj/memory\n"
     env = {"CLAUDE_PROJECT_DIR": root, "CLAUDE_PLUGIN_ROOT": "/opt/plugins/cache/x/1.0.0", "CLAUDE_PLUGIN_DATA": "/opt/data/plug"}
     assert sanitize(tmp_path, src, env=env) == src
-    # --project-root is accepted and ignored: installed janitor versions still pass it and must neither fail nor get a mask.
-    assert sanitize(tmp_path, src, "--project-root", root, env=env) == src
+    assert run("--project-root", root, str(tmp_path / "report.md"), env=env).returncode == 2
 
 
 def test_f_home_other_users_and_system_paths(tmp_path: Path) -> None:

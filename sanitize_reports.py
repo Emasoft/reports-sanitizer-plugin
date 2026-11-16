@@ -465,10 +465,6 @@ def main(argv: list[str] | None = None) -> int:
         help="filter mode: redact standard input and write the result to stdout (report and summary on stderr); with --dry-run or --scan "
         "nothing but the report goes to stdout; takes no PATH; the whole input is held in memory, there is no size cap",
     )
-    # Accepted and ignored: project-root paths are no longer masked (only the home prefix becomes ~), but every installed janitor plugin
-    # 3.9.0-3.9.8 (scripts/lib/redact_staged_reports.py) still passes --project-root; removing the flag makes argparse exit 2 and blocks
-    # those pre-commit runs. Remove it once no installed janitor passes it (TRDD-L1I0FP5T).
-    ap.add_argument("--project-root", metavar="DIR", help="ignored (kept for installed callers): project-root paths are no longer masked")
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
     ap.add_argument(
         "--group",

@@ -4,7 +4,7 @@
 
 ## Usage
 
-    sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [--group NAME]... [PATH... | --stdin]
+    sanitize-reports [--dry-run | --scan] [--json] [--extra TERM]... [--group NAME]... [PATH... | --stdin]
 
 PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
 
@@ -25,7 +25,7 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 - Credential assignments (`password`, `secret`, `token`, `api_key`, `cookie`, ... also with a prefix such as `GITHUB_TOKEN`): value only, when it is 8+ non-space chars and quoted or mixes letters and digits.
 - Maven `settings.xml` `<password>`/`<passphrase>` literals (6+ chars; `${env.X}` and `{encrypted}` values stay) and `.npmrc` `:_authToken=` literals (16+ chars; `${NPM_TOKEN}` stays): value only.
 - `scheme://user:pass@host` logins; emails (except noreply and example addresses).
-- Paths: only the home prefix is masked: the real home, `/Users/<name>` and `/home/<name>` -> `~`. Every other path (project root, plugin roots, `/Volumes/<name>`, temp dirs, `/private/tmp/...`) stays as written, because it carries no account name. A Claude project slug of another user, `-Users-<name>-`, -> `-Users-USER-`. `--project-root DIR` is accepted and ignored (installed janitor versions still pass it).
+- Paths: only the home prefix is masked: the real home, `/Users/<name>` and `/home/<name>` -> `~`. Every other path (project root, plugin roots, `/Volumes/<name>`, temp dirs, `/private/tmp/...`) stays as written, because it carries no account name. A Claude project slug of another user, `-Users-<name>-`, -> `-Users-USER-`.
 - Username -> `USER`, hostname -> `HOST`, `--extra` terms -> `[REDACTED]`.
 
 ## Opt-in groups
