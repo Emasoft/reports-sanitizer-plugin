@@ -3,3 +3,7 @@ reports_dev/
 __pycache__/
 .pytest_cache/
 .DS_Store
+/.trashcan/*
+!/.trashcan/.gitkeep
+!/.trashcan/README.txt
+/.janitor/
