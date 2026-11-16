@@ -4,9 +4,17 @@
 
 ## Usage
 
-    sanitize-reports [--dry-run] [--project-root DIR] [--extra TERM]... [PATH...]
+    sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [PATH...]
 
-PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms. Exit 0 ok, 1 file error, 2 bad usage.
+PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
+
+Requires [bun](https://bun.sh) on PATH: the shield core (`core/`) runs in bun. Without it the tool exits 4 and changes nothing.
+
+- `--dry-run` reports what would change and writes nothing.
+- `--scan` writes nothing and exits 3 when at least one file has a finding (a change the redactor would make); its text output is the dry-run output. It cannot be combined with `--dry-run`.
+- `--json` prints one JSON document on stdout instead of the per-file text lines, in any mode (write mode still writes): `{"mode": "write"|"dry-run"|"scan", "files": [{"path", "replacements", "kinds": {kind: count}}], "summary": {"changed", "replacements", "skipped", "errors"}}`. It holds counts only, never a value or a position, and is not printed on exit 2 or 4. Error lines stay on stderr.
+
+Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shield core unavailable or failed. When several apply, the first of 2, 4, 1, 3, 0 wins.
 
 Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-reports`. Tests: `uv run --with pytest pytest -q`.
 

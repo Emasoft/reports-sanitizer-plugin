@@ -2,7 +2,13 @@
 
 Purpose: backstop script that redacts paths, tokens, credentials, emails and identity terms in text report files, in place, with no agent tokens spent.
 
-CLI: `sanitize-reports [--dry-run] [--project-root DIR] [--extra TERM]... [PATH...]`. PATH = files or dirs (recursed, symlinks not followed, .git skipped). Default PATH = `<git toplevel of cwd>/reports`. Text files only (skip: NUL in first 8 KB, or not valid UTF-8; counted as skipped). Atomic in-place write (temp file in same dir + os.replace, mode kept). Idempotent. One line per changed file `<path>: <n> replacements (<kinds>)` then a summary; matched values are never printed. Exit 0 ok, 1 file error, 2 bad usage.
+CLI: `sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [PATH...]`. PATH = files or dirs (recursed, symlinks not followed, .git skipped). Default PATH = `<git toplevel of cwd>/reports`. Text files only (skip: NUL in first 8 KB, or not valid UTF-8; counted as skipped). Atomic in-place write (temp file in same dir + os.replace, mode kept). Idempotent. One line per changed file `<path>: <n> replacements (<kinds>)` then a summary; matched values are never printed.
+
+Requirement: bun on PATH (the shield core in `core/` runs in bun); without it the tool exits 4 and changes nothing.
+
+`--scan`: writes nothing; a finding is a change the redactor would make; text output as `--dry-run`; exit 3 when at least one file has a finding. Exclusive with `--dry-run`. `--json` (any mode; write mode still writes): one JSON document on stdout instead of the per-file text lines, `{"mode": "write"|"dry-run"|"scan", "files": [{"path", "replacements", "kinds": {kind: count}}], "summary": {"changed", "replacements", "skipped", "errors"}}`; counts only, no values, no line numbers or positions; not printed on exit 2 or 4; error lines stay on stderr. The shield's stderr text is never copied into a message (it can quote scanned text); a shield failure message carries bun's exit status only.
+
+Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shield core unavailable or failed. Precedence when several apply: 2, then 4, then 1, then 3, then 0.
 
 Replacements, most specific first:
 a. PEM private key blocks -> `[REDACTED PRIVATE KEY]`.

@@ -6,7 +6,10 @@
 """sanitize-reports: redact paths, tokens, credentials, emails and identity terms in text files, in place.
 
 A backstop for report folders, not a gate. Matched values are never printed.
-Exit codes: 0 ok, 1 file error, 2 bad usage, 4 shield core unavailable.
+Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (--scan only), 4 shield core unavailable or failed.
+When several conditions hold at once the highest-priority one wins: 2 (bad usage), then 4, then 1, then 3, then 0.
+--scan never writes; a finding is a change the redactor would make. --json prints one JSON document on stdout in place of the per-file
+text lines (counts and kinds only, never a value or a position); it is not printed when the exit code is 2 or 4.
 """
 
 from __future__ import annotations
@@ -25,7 +28,6 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO
 
 NUL_PROBE = 8192
 Repl = str | Callable[[re.Match[str]], str]
@@ -270,29 +272,24 @@ class Shield:
     def __init__(self, bun: str) -> None:
         self._bun = bun
         self._proc: subprocess.Popen[str] | None = None
-        self._err: IO[bytes] | None = None
 
     def _start(self) -> subprocess.Popen[str]:
         if self._proc is None:
-            self._err = tempfile.TemporaryFile()  # noqa: SIM115 - lives as long as the bun process; close() releases it
             # cwd is the bridge folder: bun reads bunfig.toml (preload) and .env from its working directory, and this tool runs as a
             # pre-commit inside arbitrary repos.
+            # stderr goes to DEVNULL on purpose: bun's stderr text can quote the text being scanned (a parse error prints its source
+            # line), so copying it into a ShieldError message would print a value, which this tool promises never to do. Messages
+            # carry bun's exit status instead.
             self._proc = subprocess.Popen(
                 [self._bun, "run", str(BRIDGE)],
                 cwd=BRIDGE.parent,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=self._err,
+                stderr=subprocess.DEVNULL,
                 text=True,
                 encoding="utf-8",
             )
         return self._proc
-
-    def _stderr_tail(self) -> str:
-        if self._err is None:
-            return ""
-        self._err.seek(0)
-        return self._err.read().decode("utf-8", errors="replace").strip()[-300:]
 
     def redact(self, text: str) -> tuple[str, dict[str, int]]:
         proc = self._start()
@@ -301,10 +298,10 @@ class Shield:
             proc.stdin.write(json.dumps({"t": text}) + "\n")
             proc.stdin.flush()
         except OSError as e:
-            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}): {self._stderr_tail()}") from None
+            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {proc.poll()})") from None
         line = proc.stdout.readline()
         if not line:
-            raise ShieldError(f"the shield process ended without an answer: {self._stderr_tail()}")
+            raise ShieldError(f"the shield process ended without an answer (exit status {proc.poll()})")
         try:
             resp = json.loads(line)
         except ValueError:
@@ -332,9 +329,6 @@ class Shield:
                 proc.kill()
                 proc.wait()
             proc.stdout.close()
-        if self._err is not None:
-            self._err.close()
-            self._err = None
 
 
 def sanitize_text(text: str, rules: list[Rule], shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
@@ -365,11 +359,15 @@ def sanitize_text(text: str, rules: list[Rule], shield: Shield, nonce: str) -> t
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sanitize-reports", description="Redact paths, secrets, emails and identity terms in text files, in place.")
-    ap.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
+    mode_group = ap.add_mutually_exclusive_group()
+    mode_group.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
+    mode_group.add_argument("--scan", action="store_true", help="write nothing; exit 3 when any file would change (a finding)")
+    ap.add_argument("--json", action="store_true", help="print one JSON document on stdout instead of the per-file text lines (any mode)")
     ap.add_argument("--project-root", metavar="DIR", help="project root to replace with $CLAUDE_PROJECT_DIR (default: git toplevel of each file)")
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
     args = ap.parse_args(argv)
+    mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
 
     if args.paths:
         targets = [Path(p) for p in args.paths]
@@ -394,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     toplevel_cache: dict[str, str | None] = {}
     env_root = os.environ.get("CLAUDE_PROJECT_DIR")
     changed = skipped = errors = total = 0
-    kinds_total: Counter[str] = Counter()
+    file_records: list[dict[str, object]] = []
     shield = Shield(bun)
     nonce = secrets.token_hex(6)
 
@@ -430,14 +428,15 @@ def main(argv: list[str] | None = None) -> int:
                 new_text, counts = sanitize_text(text, rules_cache[key], shield, nonce)
                 if new_text == text:
                     continue
-                if not args.dry_run:
+                if mode == "write":
                     write_atomic(f, new_text.encode("utf-8"))
                 n = sum(counts.values())
                 total += n
-                kinds_total.update(counts)
                 changed += 1
-                kind_list = ", ".join(sorted(counts))
-                print(f"{f}: {n} replacements ({kind_list})")
+                file_records.append({"path": str(f), "replacements": n, "kinds": dict(sorted(counts.items()))})
+                if not args.json:
+                    kind_list = ", ".join(sorted(counts))
+                    print(f"{f}: {n} replacements ({kind_list})")
             except OSError as e:
                 errors += 1
                 print(f"{f}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
@@ -448,9 +447,16 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         shield.close()
 
-    verb = "would change" if args.dry_run else "changed"
-    print(f"summary: {verb} {changed} files, {total} replacements, {skipped} skipped, {errors} errors")
-    return 1 if errors else 0
+    if args.json:
+        summary = {"changed": changed, "replacements": total, "skipped": skipped, "errors": errors}
+        print(json.dumps({"mode": mode, "files": file_records, "summary": summary}))
+    else:
+        verb = "changed" if mode == "write" else "would change"
+        print(f"summary: {verb} {changed} files, {total} replacements, {skipped} skipped, {errors} errors")
+    # Precedence (module docstring): 1 before 3, because a scan that could not read every file has not proven what the findings are.
+    if errors:
+        return 1
+    return 3 if mode == "scan" and changed else 0
 
 
 if __name__ == "__main__":
