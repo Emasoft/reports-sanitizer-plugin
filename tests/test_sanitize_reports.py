@@ -110,38 +110,42 @@ def test_e_emails(tmp_path: Path) -> None:
     assert out == "[REDACTED EMAIL] 713559+Emasoft@users.noreply.github.com noreply@anthropic.com me@example.com x@example.org actions/checkout@v4\n"
 
 
-def test_f_project_root_and_slug(tmp_path: Path) -> None:
-    """Rule f: project root, its realpath and its Claude slug are replaced."""
-    root = tmp_path / "proj"
-    root.mkdir()
-    real = os.path.realpath(root)
-    slug = "".join(c if c.isalnum() or c == "-" else "-" for c in real)
-    src = f"file {root}/src/a.py and {real}/b.py\n{HOME}/.claude/projects/{slug}/memory\n"
-    out = sanitize(tmp_path, src, "--project-root", str(root))
-    assert "$CLAUDE_PROJECT_DIR/src/a.py" in out
-    assert "$CLAUDE_PROJECT_DIR/b.py" in out
-    assert "~/.claude/projects/<project-slug>/memory" in out
+def test_f_project_root_and_plugin_paths_stay(tmp_path: Path) -> None:
+    """Rule f: a project-root path, its Claude slug and a plugin-cache path stay as written, also when --project-root names the root."""
+    root = "/opt/proj"
+    src = f"file {root}/src/a.py\n/opt/plugins/cache/x/1.0.0/hooks.json\n/opt/data/plug/state.json\n/x/.claude/projects/-opt-proj/memory\n"
+    env = {"CLAUDE_PROJECT_DIR": root, "CLAUDE_PLUGIN_ROOT": "/opt/plugins/cache/x/1.0.0", "CLAUDE_PLUGIN_DATA": "/opt/data/plug"}
+    assert sanitize(tmp_path, src, env=env) == src
+    # --project-root is accepted and ignored: an existing caller passing it must neither fail nor get a mask.
+    assert sanitize(tmp_path, src, "--project-root", root, env=env) == src
 
 
-def test_f_plugin_env_home_tmp_volumes(tmp_path: Path) -> None:
-    """Rule f: plugin env values, other users, temp dirs, uid dirs, volumes, HOME."""
+def test_f_home_other_users_and_system_paths(tmp_path: Path) -> None:
+    """Rule f: only the home prefix and other users home prefixes become ~; /Volumes, temp and uid dirs stay as written."""
     src = (
-        "/opt/plug/root/x.json\n"
         f"{HOME}/dev/thing\n"
         "/Users/someoneelse/work and /home/bob/x and /Users/Shared/keep\n"
         "-Users-someoneelse-proj\n"
         "/private/var/folders/ab/cdefgh123/T/pytest-0 and /var/folders/ab/cdefgh123/T/x\n"
         "/private/tmp/claude-501/scratch\n"
         "/Volumes/MyDisk/Code/x\n"
+        "/private/tmp/work/y\n"
     )
-    out = sanitize(tmp_path, src, env={"CLAUDE_PLUGIN_ROOT": "/opt/plug/root"})
-    assert "$CLAUDE_PLUGIN_ROOT/x.json" in out
+    out = sanitize(tmp_path, src)
     assert "~/dev/thing" in out
     assert "~/work and ~/x and /Users/Shared/keep" in out
     assert "-Users-USER-proj" in out
-    assert "$TMPDIR/pytest-0 and $TMPDIR/x" in out
-    assert "/tmp/claude-UID/scratch" in out
-    assert "/Volumes/VOLUME/Code/x" in out
+    assert "/private/var/folders/ab/cdefgh123/T/pytest-0 and /var/folders/ab/cdefgh123/T/x" in out
+    assert "/private/tmp/claude-501/scratch" in out
+    assert "/Volumes/MyDisk/Code/x" in out
+    assert "/private/tmp/work/y" in out
+
+
+def test_f_home_prefix_only_in_mixed_paths(tmp_path: Path) -> None:
+    """Rule f: in one text a home path becomes ~/ while /Volumes, /private/tmp, project-root and plugin-cache paths pass through unchanged."""
+    keep = "/Volumes/Data/Code/app/src/a.py /private/tmp/work/b.txt /opt/proj/c.py /opt/plugins/cache/p/1.0.0/d.json"
+    out = sanitize(tmp_path, f"{HOME}/x {keep}\n", env={"CLAUDE_PROJECT_DIR": "/opt/proj", "CLAUDE_PLUGIN_ROOT": "/opt/plugins/cache/p/1.0.0"})
+    assert out == f"~/x {keep}\n"
 
 
 def test_g_identity_and_extra(tmp_path: Path) -> None:
@@ -241,10 +245,10 @@ def test_default_path_is_git_reports(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "reports").mkdir()
     f = tmp_path / "reports" / "r.md"
-    f.write_text(f"{tmp_path}/a {HOME}/b\n")
+    f.write_text(f"/opt/proj/a {HOME}/b\n")
     res = run(cwd=tmp_path)
     assert res.returncode == 0, res.stderr
-    assert f.read_text() == "$CLAUDE_PROJECT_DIR/a ~/b\n"
+    assert f.read_text() == "/opt/proj/a ~/b\n"
 
 
 def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:

@@ -64,10 +64,7 @@ URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*)://[^/\s:@\"\x27]+:[^/\s@\"\
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 SLUG_OTHER = re.compile(r"(?<![A-Za-z0-9])-Users-(?!Shared(?![A-Za-z0-9]))[A-Za-z0-9_.]+?(?=-|/|\s|$)")
-TMP_VAR = re.compile(r"(?:/private)?/var/folders/[A-Za-z0-9_]+/[A-Za-z0-9_]+/T(?![A-Za-z0-9_])")
-TMP_CLAUDE = re.compile(r"(?:/private)?/tmp/claude-\d+")
 USER_PATH = re.compile(r"(?<![\w.~-])/(?:Users|home)/(?!Shared(?![\w.-]))[\w.-]+")
-VOLUME = re.compile(r"(?<![\w.~-])/Volumes/(?!VOLUME(?![\w.-]))[^/\s\"\x27`)\]]+")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
@@ -116,27 +113,6 @@ def git_toplevel(directory: str) -> str | None:
     except FileNotFoundError:
         return None
     return out.stdout.strip() or None if out.returncode == 0 else None
-
-
-def root_variants(root: str) -> set[str]:
-    """Project root plus its realpath and any home-level symlink alias (e.g. ~/Code -> /Volumes/X/Code)."""
-    real = os.path.realpath(root)
-    variants = {root.rstrip("/"), real}
-    home = os.path.expanduser("~")
-    try:
-        entries = list(os.scandir(home))
-    except OSError:
-        entries = []
-    for entry in entries:
-        if entry.is_symlink():
-            target = os.path.realpath(entry.path)
-            if real == target or real.startswith(target + "/"):
-                variants.add(entry.path + real[len(target):])
-    return {v for v in variants if v.count("/") >= 2}
-
-
-def slug_of(path: str) -> str:
-    return re.sub(r"[^A-Za-z0-9-]", "-", path)
 
 
 def identity_terms(extra: list[str]) -> tuple[list[str], list[str], list[str]]:
@@ -242,7 +218,9 @@ def group_rules(groups: tuple[str, ...]) -> list[Rule]:
     return rules
 
 
-def build_rules(roots: tuple[str, ...], terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> list[Rule]:
+def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> list[Rule]:
+    # Only the home prefix is a path risk (it carries the account name): every other path is kept as written, so no information is lost
+    # (owner order 2026-11-16: "never mask file paths ... simply replace all user paths prefixes with the prefix ~/").
     rules: list[Rule] = [
         *group_rules(groups),
         ("key", PEM, "[REDACTED PRIVATE KEY]"),
@@ -253,31 +231,12 @@ def build_rules(roots: tuple[str, ...], terms: tuple[list[str], list[str], list[
         ("url", URL_LOGIN, lambda m: f"{m.group(1)}://[REDACTED]@"),
         ("email", EMAIL, email_repl),
     ]
-    literals: list[tuple[str, str]] = []
-    slugs: set[str] = set()
-    for r in roots:
-        for v in root_variants(r):
-            literals.append((v, "$CLAUDE_PROJECT_DIR"))
-            slugs.add(slug_of(v))
-    for env in ("CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"):
-        val = os.environ.get(env, "").rstrip("/")
-        if val.count("/") >= 2:
-            literals.append((val, f"${env}"))
-    for val, label in sorted(set(literals), key=lambda x: len(x[0]), reverse=True):
-        rules.append(("path", re.compile(re.escape(val) + r"(?![\w-])"), lambda m, label=label: label))
-    for s in sorted(slugs, key=len, reverse=True):
-        rules.append(("path", re.compile(re.escape(s) + r"(?!\w)"), "<project-slug>"))
     home = os.path.expanduser("~")
     homes = {h for h in (home, os.path.realpath(home)) if h.count("/") >= 2}
     rules.append(("path", SLUG_OTHER, "-Users-USER"))
     for h in sorted(homes, key=len, reverse=True):
         rules.append(("path", re.compile(re.escape(h) + r"(?![\w-])"), "~"))
-    rules += [
-        ("path", TMP_VAR, "$TMPDIR"),
-        ("path", TMP_CLAUDE, "/tmp/claude-UID"),
-        ("path", USER_PATH, "~"),
-        ("path", VOLUME, "/Volumes/VOLUME"),
-    ]
+    rules.append(("path", USER_PATH, "~"))
     for kind, rx, label in (
         ("identity", term_regex(terms[0]), "USER"),
         ("identity", term_regex(terms[1]), "HOST"),
@@ -454,17 +413,7 @@ def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], term
     except UnicodeDecodeError:
         print("<stdin>: error: input is not valid UTF-8", file=sys.stderr)
         return 1
-    roots: list[str] = []
-    if args.project_root:
-        roots.append(os.path.abspath(args.project_root))
-    else:
-        top = git_toplevel(os.getcwd())
-        if top:
-            roots.append(top)
-    env_root = os.environ.get("CLAUDE_PROJECT_DIR")
-    if env_root:
-        roots.append(env_root)
-    rules = build_rules(tuple(sorted(set(roots))), terms, groups)
+    rules = build_rules(terms, groups)
     shield = Shield(bun)
     try:
         new_text, counts = sanitize_text(text, rules, shield, secrets.token_hex(6))
@@ -516,7 +465,10 @@ def main(argv: list[str] | None = None) -> int:
         help="filter mode: redact standard input and write the result to stdout (report and summary on stderr); with --dry-run or --scan "
         "nothing but the report goes to stdout; takes no PATH; the whole input is held in memory, there is no size cap",
     )
-    ap.add_argument("--project-root", metavar="DIR", help="project root to replace with $CLAUDE_PROJECT_DIR (default: git toplevel of each file)")
+    # Accepted and ignored: a project-root path is no longer masked (only the home prefix becomes ~). The janitor caller
+    # stopped passing it (TRDD-L1I0FP5T), but installed janitor releases up to 3.9.8 still pass it and this script is live on PATH,
+    # so removing the flag now would make argparse exit 2 in their pre-commit. Remove it once a janitor release without it is installed.
+    ap.add_argument("--project-root", metavar="DIR", help="ignored (kept so existing callers keep working): project-root paths are no longer masked")
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
     ap.add_argument(
         "--group",
@@ -548,8 +500,6 @@ def main(argv: list[str] | None = None) -> int:
     for t in targets:
         if not (t.exists() or t.is_symlink()):
             ap.error(f"no such file or directory: {t}")
-    if args.project_root and not os.path.isdir(args.project_root):
-        ap.error(f"--project-root is not a directory: {args.project_root}")
 
     bun = shutil.which("bun")
     if bun is None or not BRIDGE.is_file():
@@ -559,9 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     terms = identity_terms(args.extra)
     if args.stdin:
         return run_stdin(args, mode, groups, terms, bun)
-    rules_cache: dict[tuple[str, ...], list[Rule]] = {}
-    toplevel_cache: dict[str, str | None] = {}
-    env_root = os.environ.get("CLAUDE_PROJECT_DIR")
+    rules = build_rules(terms, groups)
     changed = skipped = errors = total = 0
     file_records: list[dict[str, object]] = []
     shield = Shield(bun)
@@ -586,21 +534,7 @@ def main(argv: list[str] | None = None) -> int:
                 except UnicodeDecodeError:
                     skipped += 1
                     continue
-                parent = str(f.resolve().parent)
-                roots: list[str] = []
-                if args.project_root:
-                    roots.append(os.path.abspath(args.project_root))
-                else:
-                    if parent not in toplevel_cache:
-                        toplevel_cache[parent] = git_toplevel(parent)
-                    if toplevel_cache[parent]:
-                        roots.append(toplevel_cache[parent])
-                if env_root:
-                    roots.append(env_root)
-                key = tuple(sorted(set(roots)))
-                if key not in rules_cache:
-                    rules_cache[key] = build_rules(key, terms, groups)
-                new_text, counts = sanitize_text(text, rules_cache[key], shield, nonce)
+                new_text, counts = sanitize_text(text, rules, shield, nonce)
                 if new_text == text:
                     continue
                 if mode == "write":
