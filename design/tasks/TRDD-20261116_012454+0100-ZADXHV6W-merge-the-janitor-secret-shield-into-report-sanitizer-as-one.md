@@ -4,7 +4,7 @@ title: Merge the janitor secret shield into report-sanitizer as one universal sc
 column: dev
 status: tasked
 created: 2026-11-16T01:24:54+0100
-updated: 2026-11-16T01:25:05+0100
+updated: 2026-11-16T02:47:46+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -21,10 +21,11 @@ approval-datetime: 2026-11-16T01:24:54+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-16
 
-- NEXT ACTION: increment 1 (this card, pyproject.toml with ruff) on branch feat/shield-core in a separate git worktree. The main checkout stays untouched until increment 6: the installed sanitize-reports command can be a symlink to the main checkout's sanitize_reports.py, and every repo's fail-closed pre-commit then runs that file.
+- NEXT ACTION: increment 4 (scan mode) on branch feat/shield-core in the worktree. Committed: increment 1 (8764b3b), 2 (37ba5ec), 3 (bd2382e). The main checkout stays untouched until increment 6: the installed sanitize-reports command can be a symlink to the main checkout's sanitize_reports.py, and every repo's fail-closed pre-commit then runs that file.
 - No PRRD: prrdgrep has no init verb on this host; a missing PRRD does not block work.
 - Upstream for this pass: the janitor's hooks/secret-shield/ (its card TRDD-Q6LPJTPO is in dev there). core/ here is a vendored copy pinned by core/UPSTREAM.json.
 - Commits stay local; this repo is not pushed in this pass.
+- Increment 3 evidence (2026-11-16): tests 30 + 23 + 6 passed, ruff clean; superset check over 27268 janitor reports_dev text files up to 2 MiB (376 larger files not scanned): 0 misses, 1588 extra pieces hidden; family fixture: old hid 7 of 14, new hides 14 of 14; dry run on the tracked reports/ of 4 repos: 0 replacements, old and new. Accepted behaviour change: short assignment values such as `token: short1` are now hidden (union hides more, never less).
 
 ## Owner request (verbatim, 2026-11-15)
 
