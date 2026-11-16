@@ -117,6 +117,30 @@ def test_f_file_error_beats_findings(tmp_path: Path) -> None:
         locked.chmod(0o600)
 
 
+def test_f2_unreadable_directory_is_a_file_error(tmp_path: Path) -> None:
+    """An unreadable directory is counted as a file error and named on stderr, so a scan never exits 0 or 3 having skipped it."""
+    root = tmp_path / "reports"
+    locked = root / "locked"
+    locked.mkdir(parents=True)
+    (locked / "hidden.md").write_text(FINDING_TEXT, encoding="utf-8")
+    (root / "found.md").write_text(FINDING_TEXT, encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        try:
+            os.listdir(locked)
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this account can read a chmod 000 directory (root)")
+        res = run("--scan", str(root))
+        assert res.returncode == 1
+        assert f"{locked}: error:" in res.stderr
+        assert f"{root / 'found.md'}: " in res.stdout
+        assert "1 errors" in res.stdout
+    finally:
+        locked.chmod(0o700)
+
+
 @pytest.mark.parametrize("extra_flags", [[], ["--json"]])
 def test_g_shield_unavailable_beats_findings(tmp_path: Path, extra_flags: list[str]) -> None:
     """Without bun on PATH a scan that would have findings exits 4, prints no document on stdout and leaves the file alone."""

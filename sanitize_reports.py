@@ -233,18 +233,21 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
     return text, counts
 
 
-def collect(paths: list[Path]) -> list[Path]:
+def collect(paths: list[Path]) -> tuple[list[Path], list[OSError]]:
     files: list[Path] = []
+    walk_errors: list[OSError] = []
     for p in paths:
         if p.is_symlink():
             files.append(p)
         elif p.is_dir():
-            for dirpath, dirnames, filenames in os.walk(p, followlinks=False):
+            # os.walk drops every walk error silently by default: an unreadable directory vanished from the list and --scan exited 0
+            # having read nothing in it (fail open). onerror hands each error to main, which counts it as a file error.
+            for dirpath, dirnames, filenames in os.walk(p, followlinks=False, onerror=walk_errors.append):
                 dirnames[:] = [d for d in dirnames if d != ".git"]
                 files += [Path(dirpath) / f for f in filenames]
         else:
             files.append(p)
-    return files
+    return files, walk_errors
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -260,6 +263,14 @@ def write_atomic(path: Path, data: bytes) -> None:
             os.unlink(tmp)
         raise
 
+
+def exit_status(proc: subprocess.Popen[str]) -> int | None:
+    # After stdout EOF the child may not be reaped yet, so a bare poll() can return None and the message would say "exit status None".
+    # Wait briefly for the real status; None only when the process is genuinely still running.
+    try:
+        return proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        return None
 
 
 class ShieldError(Exception):
@@ -298,10 +309,10 @@ class Shield:
             proc.stdin.write(json.dumps({"t": text}) + "\n")
             proc.stdin.flush()
         except OSError as e:
-            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {proc.poll()})") from None
+            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {exit_status(proc)})") from None
         line = proc.stdout.readline()
         if not line:
-            raise ShieldError(f"the shield process ended without an answer (exit status {proc.poll()})")
+            raise ShieldError(f"the shield process ended without an answer (exit status {exit_status(proc)})")
         try:
             resp = json.loads(line)
         except ValueError:
@@ -397,7 +408,11 @@ def main(argv: list[str] | None = None) -> int:
     nonce = secrets.token_hex(6)
 
     try:
-        for f in collect(targets):
+        files, walk_errors = collect(targets)
+        for err in walk_errors:
+            errors += 1
+            print(f"{err.filename}: error: {err.strerror or type(err).__name__}", file=sys.stderr)
+        for f in files:
             try:
                 if f.is_symlink() or not f.is_file():
                     skipped += 1
