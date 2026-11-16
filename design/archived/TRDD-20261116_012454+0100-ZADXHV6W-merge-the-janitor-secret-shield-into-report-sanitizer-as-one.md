@@ -1,10 +1,10 @@
 ---
 trdd-id: ZADXHV6W
 title: Merge the janitor secret shield into report-sanitizer as one universal scanner and redactor
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-11-16T01:24:54+0100
-updated: 2026-11-16T04:34:21+0100
+updated: 2026-11-16T04:42:34+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -32,6 +32,7 @@ approval-datetime: 2026-11-16T01:24:54+0100
 - Known gaps left (2026-11-16): windows-home treats a word followed by / in prose as a path segment (C:\Users\bob and/or redacts "bob and"); a digit-bearing npmrc authToken was redacted in a manual run; by the rule order CRED, listed before NPM_AUTH, does it, but both count as kind cred so the run alone cannot tell which one did; no test pins it.
 - Increment 6 evidence (2026-11-16): consumer search over the Code volume, ~/ai-maestro, the global and 27 local hooksPath dirs and the plugin cache found three callers only: the janitor pre-commit stage 0 (scripts/lib/redact_staged_reports.py), janitor tests/test_redact_staged_reports.py, and the janitor CI step pinned to 16c9a12 (one raw file). Superset check on the janitor reports_dev (27427 text files scanned, 8597 binary or non-UTF-8 not scanned, 60 MB cap): 0 misses; the 14-line family fixture loses no family. Tracked reports/ dry runs, old vs new, identical per file: Overseer 43, ANIME2SVG 302, capfb-wt 0. After the merge: bare sanitize-reports --help exit 0, the same dry-run counts, the janitor helper test 5 passed with the installed command (it needed bun in its real_subprocess markers, janitor 6fa48e71). Without bun on PATH every real run exits 4, by design. test_core_pin now skips .DS_Store (2721071).
 - Open for the owner (2026-11-16): the git-tracked reports/ of Overseer (43 path replacements) and ANIME2SVG (262 path, 34 email, 6 identity) hold unredacted data; they are other projects and are not sanitized without the owner's say.
+- 2026-11-16 close-out done (supersedes the NEXT ACTION line above): the worktree scratch moved to reports_dev/wt-shield and scripts_dev/wt-shield (gitignored); the worktree report-sanitizer-wt-shield was removed and branch feat/shield-core deleted after confirming it was fully merged (878bcdf in main). Card closed; the janitor-side work continues on janitor TRDD-NRF7OJ5H.
 
 ## Owner request (verbatim, 2026-11-15)
 
@@ -65,3 +66,12 @@ Janitor consumption: vendored copy pinned by hash, CI install change (janitor ci
 ## Approval log
 
 - 2026-11-16T01:24:54+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-16T04:42:34+0100 — COMPLETE by main-agent@report-sanitizer. merged into main and installed; superset 0 misses; janitor helper test 5/5; worktree removed.
+
+## Acceptance
+
+- [x] The janitor secret shield core is vendored in core/ and pinned by sha256 (core/UPSTREAM.json, tests/test_core_pin.py, scripts/sync_core.py --check).
+- [x] Every file goes through the shield then every old Python rule (union); the superset check over the janitor reports_dev found 0 values the old tool hid that the new one leaves.
+- [x] --scan and --json exist; --scan writes nothing and exits 3 on findings; no matched value is ever printed (tests/test_scan_mode.py).
+- [x] Opt-in groups pii, windows-home and ssh-login, and the credential shapes the janitor audit catalogs name, are covered (tests/test_groups.py, tests/test_audit_gaps.py).
+- [x] Swapped into main; the installed sanitize-reports runs the merged tool; the janitor helper test passes 5/5 against it.
