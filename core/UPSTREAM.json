@@ -1,12 +1,12 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "hooks/secret-shield",
-  "commit": "a816cd96623232ec6771f422410ab6776160a394",
+  "commit": "058979bff96e6ba851b0b2594642e9711816b86e",
   "files": {
     "KNOWN-MISSES.md": "136f9020470064dbf8a48bedd101fd4243356698ccfc7ae0ae8f4e7484f1e8b6",
     "LICENSE": "e0c3e47d1089ea209e135856ead263ecfe3d10a5187bd9db34194722c3038ade",
     "NOTICE": "52c66884131efff7a55a69feed6344fef4f94a4c7eb695994afbb0066c6c6fcd",
-    "patterns.ts": "b591d2766c189fba11c6c5eb995a74fafaa5cb84743868727eba0f8bb24dcb25",
+    "patterns.ts": "571594fa8c3a0158a1c1a6648388d7d4d6007b5bce816a92de98e4434ba72646",
     "rules/ai.ts": "fce368c3004f2281af5f91f58344ed29e0d7e6c4907087ed8c6614886dffc191",
     "rules/cloud.ts": "39623e7d83ce73ad05ef0869542c6455ee4b037112a1ce8ab2fa4574029480cb",
     "rules/code-hosts.ts": "e11f5ca5246da05ec3471816809a19822d7c4bbf0e1cfcefee92afc8d63a862e",
@@ -20,7 +20,7 @@
     "tests/load/probe.load.ts": "36bfe3569b9437a254eb2fe75dfa37c41d34d09104dab5fc2529e2168991bcd4",
     "tests/load/timing.ts": "1d5b025002e77f513add636425ffb7412820cd0f77318f94db9618402872bcb0",
     "tests/over-bound-json.test.ts": "f6b887c4b125a6eef5be43bec20813f6225c8a508006e16affb3e13b7e0863d9",
-    "tests/patterns.test.ts": "9683dabfdaff40541304c47efb32b1caf8962c7b0a8ebd2fd086a4357799e627",
+    "tests/patterns.test.ts": "219b6f47500c37ae39c197e71e73df11cdf1bc809b0618c0d3115330f62e036e",
     "tests/url-password-walk.test.ts": "f63df52dcb75481e71ba67dce545ea06cc31031d51f2b9e4af784b72c3052fea"
   }
 }
