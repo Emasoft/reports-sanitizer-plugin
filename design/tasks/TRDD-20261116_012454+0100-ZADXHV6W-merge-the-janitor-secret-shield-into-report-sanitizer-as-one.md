@@ -4,7 +4,7 @@ title: Merge the janitor secret shield into report-sanitizer as one universal sc
 column: dev
 status: tasked
 created: 2026-11-16T01:24:54+0100
-updated: 2026-11-16T02:47:46+0100
+updated: 2026-11-16T03:22:11+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -21,11 +21,15 @@ approval-datetime: 2026-11-16T01:24:54+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-16
 
-- NEXT ACTION: increment 4 (scan mode) on branch feat/shield-core in the worktree. Committed: increment 1 (8764b3b), 2 (37ba5ec), 3 (bd2382e). The main checkout stays untouched until increment 6: the installed sanitize-reports command can be a symlink to the main checkout's sanitize_reports.py, and every repo's fail-closed pre-commit then runs that file.
+- NEXT ACTION: increment 6 (swap). First rerun the superset check at a larger cap, niced: `SUPERSET_MAX_BYTES=60000000 nice -n 19 uv run --directory <worktree> python <worktree>/scripts_dev/superset_check.py` (gitignored script; read it first; since 2f9c74c new.build_rules takes a third groups argument, so change its call to new.build_rules(key, terms, ()) first). Committed: increment 1 (8764b3b), 2 (37ba5ec), 3 (bd2382e), core re-pin to janitor 058979bf (492aafe), 4 scan mode (077a894), 4b walk errors and bun exit status (ddc7a50), 5 opt-in groups (2f9c74c), 5b audit gaps and Windows names with spaces (54ce571). The main checkout stays untouched until increment 6: the installed sanitize-reports command can be a symlink to the main checkout's sanitize_reports.py, and every repo's fail-closed pre-commit then runs that file.
 - No PRRD: prrdgrep has no init verb on this host; a missing PRRD does not block work.
 - Upstream for this pass: the janitor's hooks/secret-shield/ (its card TRDD-Q6LPJTPO is in dev there). core/ here is a vendored copy pinned by core/UPSTREAM.json.
 - Commits stay local; this repo is not pushed in this pass.
 - Increment 3 evidence (2026-11-16): tests 30 + 23 + 6 passed, ruff clean; superset check over 27268 janitor reports_dev text files up to 2 MiB (376 larger files not scanned): 0 misses, 1588 extra pieces hidden; family fixture: old hid 7 of 14, new hides 14 of 14; dry run on the tracked reports/ of 4 repos: 0 replacements, old and new. Accepted behaviour change: short assignment values such as `token: short1` are now hidden (union hides more, never less).
+- Increment 4 and 4b evidence (2026-11-16): --scan writes nothing and exits 3 on findings; --json prints {mode, files[{path, replacements, kinds}], summary}; bun stderr goes to DEVNULL and its exit status is read with a 2 s wait; an unreadable directory counts as a file error (os.walk onerror); exit precedence 2 > 4 > 1 > 3 > 0.
+- Increment 5 decisions (main agent, 2026-11-16): ssh-login counts one replacement per command-line segment (documented); the Windows system profiles Public, Default, Default User and All Users stay (not identities, like /Users/Shared). Known oddity pinned by test_j: the always-on /Users/<name> rule is not drive-aware and turns c:/Users/Default/x into c:~/x. pii covers Visa, Mastercard, Amex, Discover, JCB and Diners only; UnionPay, Maestro and RuPay are not redacted.
+- Increment 5 audit (sampled shapes only: 17 samples over 9 rule ids of the janitor credential catalogs): 13 hidden by default; the 4 misses (dckr_pat_, Maven <password> twice, letters-only npmrc authToken) are closed in 54ce571 in the Python layer. Upstream follow-up: add dckr_pat_/dckr_oat_ and the Maven XML password to the janitor shield core (a janitor card), then re-pin core/. Report: reports_dev/sonnet-worker/20261116_030835+0100-inc5.md (gitignored).
+- Known gaps left (2026-11-16): windows-home treats a word followed by / in prose as a path segment (C:\Users\bob and/or redacts "bob and"); a digit-bearing npmrc authToken was redacted in a manual run; by the rule order CRED, listed before NPM_AUTH, does it, but both count as kind cred so the run alone cannot tell which one did; no test pins it.
 
 ## Owner request (verbatim, 2026-11-15)
 

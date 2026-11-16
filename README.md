@@ -32,12 +32,14 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 Off by default (they hide forms that are ordinary text in many reports); enable with a repeatable `--group NAME`, also with `--scan`, `--dry-run` and `--json`. They run after the secret shield and before the rules above. `--json` names their kinds.
 
 - `pii` (kind `card`): payment card numbers -> `[REDACTED CARD]`. 13 to 19 digits with at most one space or dash between digits, not inside a longer digit or word run, passing the Luhn check AND starting with a known issuer prefix of the right length (Visa, Mastercard, American Express, Discover, JCB, Diners Club). Luhn alone passes about 1 in 10 random digit runs, so a millisecond timestamp would be hidden.
-- `windows-home` (kind `home`): `C:\Users\name`, `c:/users/name` and the JSON-escaped `C:\\Users\\name` (any drive letter) -> `~`, as the Unix `/Users/name` rule does; `Public`, `Default`, `Default User` and `All Users` stay for this group. Exception: the always-on Unix `/Users/<name>` rule is not drive-aware and still rewrites the forward-slash form `c:/Users/Default/x` to `c:~/x`; the backslash forms stay untouched.
+- `windows-home` (kind `home`): `C:\Users\name`, `c:/users/name` and the JSON-escaped `C:\\Users\\name` (any drive letter) -> `~`, as the Unix `/Users/name` rule does; a name may hold single inner spaces (`C:\Users\John Smith\x` -> `~\x`) when a path separator follows it, and without one it stops at the first space; `Public`, `Default`, `Default User` and `All Users` stay for this group. Exception: the always-on Unix `/Users/<name>` rule is not drive-aware and still rewrites the forward-slash form `c:/Users/Default/x` to `c:~/x`; the backslash forms stay untouched.
 - `ssh-login` (kind `ssh-user`): the user of `user@host` on a line (up to `;`, `|` or `&`) that holds the word `ssh`, `scp`, `sftp`, `rsync` or `mosh`, options between included, and in `ssh://` URLs -> `[REDACTED]@host`. The user `git` stays (a service account). One replacement is counted per command line.
 
 ## What it cannot see
 
 It matches shapes, not meaning. It cannot know system state (a hostname or account name outside the listed terms), secrets without a recognisable shape or key name, quoted configuration with free-form values, or text in binary / non-UTF-8 files (skipped). It is a backstop, not a gate: review reports that matter before publishing.
+
+The `windows-home` group reads a word followed by `/` in prose as a path segment: `C:\Users\bob and/or` hides `bob and`.
 
 ## License
 
