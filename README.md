@@ -20,8 +20,9 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 
 ## What it redacts
 
-- PEM private keys; API tokens (Anthropic, OpenRouter, OpenAI, GitHub, GitLab, Slack, AWS, Google, Hugging Face, npm, JWT); Bearer values; SSH public keys.
+- PEM private keys; API tokens (Anthropic, OpenRouter, OpenAI, GitHub, GitLab, Slack, AWS, Google, Hugging Face, npm, Docker Hub `dckr_pat_`/`dckr_oat_`, JWT); Bearer values; SSH public keys.
 - Credential assignments (`password`, `secret`, `token`, `api_key`, `cookie`, ... also with a prefix such as `GITHUB_TOKEN`): value only, when it is 8+ non-space chars and quoted or mixes letters and digits.
+- Maven `settings.xml` `<password>`/`<passphrase>` literals (6+ chars; `${env.X}` and `{encrypted}` values stay) and `.npmrc` `:_authToken=` literals (16+ chars; `${NPM_TOKEN}` stays): value only.
 - `scheme://user:pass@host` logins; emails (except noreply and example addresses).
 - Paths: project root -> `$CLAUDE_PROJECT_DIR`, plugin env roots, Claude project slugs, temp dirs -> `$TMPDIR`, `/private/tmp/claude-<uid>`, home and `/Users/<name>`, `/home/<name>` -> `~`, other `/Volumes/<name>` -> `/Volumes/VOLUME`.
 - Username -> `USER`, hostname -> `HOST`, `--extra` terms -> `[REDACTED]`.

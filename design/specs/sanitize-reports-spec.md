@@ -12,9 +12,10 @@ Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shiel
 
 Replacements, most specific first:
 a. PEM private key blocks -> `[REDACTED PRIVATE KEY]`.
-b. Tokens (sk-ant-, sk-or-v1-, sk-/sk-proj- 20+, gh[pousr]_, github_pat_, glpat-, xox[abprs]-, AKIA, AIza, hf_, npm_, JWT) -> `[REDACTED TOKEN]`; `Bearer x` -> `Bearer [REDACTED]`; SSH public keys -> `[REDACTED SSH KEY]`.
+b. Tokens (sk-ant-, sk-or-v1-, sk-/sk-proj- 20+, gh[pousr]_, github_pat_, glpat-, xox[abprs]-, AKIA, AIza, hf_, npm_, dckr_pat_/dckr_oat_ 20+, JWT) -> `[REDACTED TOKEN]`; `Bearer x` -> `Bearer [REDACTED]`; SSH public keys -> `[REDACTED SSH KEY]`.
 c. Credential assignments (key exactly password|passwd|pwd|secret|token|api_key|apikey|access_key|private_key|client_secret|auth_token|cookie|session_key, case-insensitive, _/- variants; k=v, k: v, "k": "v") keep key, value -> `[REDACTED]`; only when value is 8+ non-space chars and quoted or mixing letters and digits.
 d. URL logins `scheme://user:pass@host` -> `scheme://[REDACTED]@host`.
+d2. Maven settings.xml `<password>`/`<passphrase>` literals (6+ non-space chars, not starting with `$`, `{` or `[`) -> tags kept, value `[REDACTED]`; `.npmrc` `:_authToken=` literals (16+ chars, not starting with `$` or `[`) -> value `[REDACTED]`. Both count as kind cred.
 e. Emails -> `[REDACTED EMAIL]`, except *@users.noreply.github.com, noreply@anthropic.com, @example.com|org.
 f. Paths, longest first: project root (+ realpath and symlink aliases) -> `$CLAUDE_PROJECT_DIR`; `$CLAUDE_PLUGIN_ROOT`/`$CLAUDE_PLUGIN_DATA` env values -> those names; Claude projects slug of the project -> `<project-slug>`, other `-Users-<name>-` -> `-Users-USER-`; macOS /var/folders temp -> `$TMPDIR`; /private/tmp/claude-<uid> -> /tmp/claude-UID; real $HOME and /Users/<name>, /home/<name> -> `~` (/Users/Shared untouched); other /Volumes/<name> -> /Volumes/VOLUME.
 g. Whole-word username -> USER; hostname (minus .local, plus scutil LocalHostName/ComputerName) -> HOST; --extra and SANITIZE_REPORTS_EXTRA (comma-separated) -> `[REDACTED]`. Terms under 3 chars skipped.

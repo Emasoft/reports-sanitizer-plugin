@@ -46,6 +46,7 @@ TOKENS = re.compile(
     r"|AIza[0-9A-Za-z_-]{35}"
     r"|hf_[A-Za-z0-9]{30,}"
     r"|npm_[A-Za-z0-9]{36}"
+    r"|dckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}"
     r"|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+"
     r")"
 )
@@ -60,6 +61,12 @@ CRED = re.compile(
     re.IGNORECASE,
 )
 URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*)://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
+# Audit miss closed: Maven settings.xml keeps secrets as <password>literal</password>, with no key=value form for CRED or the shield to see.
+# A value starting with $ (${env.X}), { (Maven-encrypted) or [ (an existing marker) is not a literal secret and stays.
+XML_SECRET = re.compile(r"(<(password|passphrase)>)(?![$\[{])([^<\s]{6,})(</\2>)", re.IGNORECASE)
+# Audit miss closed: an .npmrc :_authToken literal with no digit slipped past cred_repl (unquoted values need a letter AND a digit).
+# ${NPM_TOKEN} (an env reference) and [ (an existing marker) stay.
+NPM_AUTH = re.compile(r"(:_authToken\s*=\s*)(?![$\[])([^\s\x27\"#;]{16,})")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 SLUG_OTHER = re.compile(r"(?<![A-Za-z0-9])-Users-(?!Shared(?![A-Za-z0-9]))[A-Za-z0-9_.]+?(?=-|/|\s|$)")
 TMP_VAR = re.compile(r"(?:/private)?/var/folders/[A-Za-z0-9_]+/[A-Za-z0-9_]+/T(?![A-Za-z0-9_])")
@@ -181,8 +188,11 @@ GROUPS = ("pii", "windows-home", "ssh-login")
 CARD = re.compile(r"(?<![A-Za-z0-9_])(?<![0-9][ -])[0-9](?:[ -]?[0-9]){12,18}(?![A-Za-z0-9_])(?![ -][0-9])")
 # C:\Users\name, c:/users/name and the JSON-escaped C:\\Users\\name, replaced by ~ like the Unix /Users/name rule.
 # The system profiles Public, Default, Default User and All Users are not identities and stay.
+# The user segment may hold single inner spaces ("John Smith") only when a path separator follows it; without one it stops at the first space,
+# so prose such as "C:\Users\bob is here" redacts just "bob". Why: with the old no-space class "C:\Users\John Smith\x" leaked "Smith".
 WIN_HOME = re.compile(
-    r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|/)(?i:Users)(?:\\\\|\\|/)(?!(?i:Public|Default|All)(?![\w.-]))[^\\/\s\"\x27`<>|:*?]+"
+    r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|/)(?i:Users)(?:\\\\|\\|/)(?!(?i:Public|Default|All)(?![\w.-]))"
+    r"(?:[^\\/\s\"\x27`<>|:*?]+(?: [^\\/\s\"\x27`<>|:*?]+)*(?=\\|/)|[^\\/\s\"\x27`<>|:*?]+)"
 )
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
@@ -243,6 +253,8 @@ def build_rules(roots: tuple[str, ...], terms: tuple[list[str], list[str], list[
         ("bearer", BEARER, lambda m: f"{m.group(1)} [REDACTED]"),
         ("ssh", SSH, "[REDACTED SSH KEY]"),
         ("cred", CRED, cred_repl),
+        ("cred", XML_SECRET, lambda m: f"{m.group(1)}[REDACTED]{m.group(4)}"),
+        ("cred", NPM_AUTH, lambda m: f"{m.group(1)}[REDACTED]"),
         ("url", URL_LOGIN, lambda m: f"{m.group(1)}://[REDACTED]@"),
         ("email", EMAIL, email_repl),
     ]

@@ -216,3 +216,12 @@ def test_j_groups_leave_git_email_and_forward_slash_system_profile_to_the_defaul
     res = run("--scan", "--json", "--group", "windows-home", "--group", "ssh-login", str(f))
     assert res.returncode == 3, res.stderr
     assert json.loads(res.stdout)["files"][0]["kinds"] == {"email": 1, "path": 1}
+
+
+def test_k_windows_home_takes_inner_spaces_only_before_a_separator(tmp_path: Path) -> None:
+    """A Windows user name with a single inner space is hidden whole when a separator follows; a system profile stays; with no separator only the first word goes."""
+    full = "John" + " " + "Smith"
+    profile = "Default" + " " + "User"
+    text = f"C:\\Users\\{full}\\x\nC:\\Users\\{profile}\\x\nC:\\Users\\bob is here\n"
+    want = "~\\x\nC:\\Users\\" + profile + "\\x\n~ is here\n"
+    assert sanitize(tmp_path, text, "--group", "windows-home") == want
