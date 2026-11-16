@@ -4,7 +4,7 @@ title: Merge the janitor secret shield into report-sanitizer as one universal sc
 column: dev
 status: tasked
 created: 2026-11-16T01:24:54+0100
-updated: 2026-11-16T03:22:11+0100
+updated: 2026-11-16T04:34:21+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -21,7 +21,7 @@ approval-datetime: 2026-11-16T01:24:54+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-16
 
-- NEXT ACTION: increment 6 (swap). First rerun the superset check at a larger cap, niced: `SUPERSET_MAX_BYTES=60000000 nice -n 19 uv run --directory <worktree> python <worktree>/scripts_dev/superset_check.py` (gitignored script; read it first; since 2f9c74c new.build_rules takes a third groups argument, so change its call to new.build_rules(key, terms, ()) first). Committed: increment 1 (8764b3b), 2 (37ba5ec), 3 (bd2382e), core re-pin to janitor 058979bf (492aafe), 4 scan mode (077a894), 4b walk errors and bun exit status (ddc7a50), 5 opt-in groups (2f9c74c), 5b audit gaps and Windows names with spaces (54ce571). The main checkout stays untouched until increment 6: the installed sanitize-reports command can be a symlink to the main checkout's sanitize_reports.py, and every repo's fail-closed pre-commit then runs that file.
+- NEXT ACTION: close-out. Main was fast-forwarded to 878bcdf on 2026-11-16 (the swap) and the installed sanitize-reports now runs the merged tool. Left: (a) move the worktree report-sanitizer-wt-shield gitignored reports_dev/ and scripts_dev/ content into the main checkout reports_dev/ and scripts_dev/, then remove the worktree and branch feat/shield-core (all its commits are in main); (b) move this card to complete with an Acceptance checklist. Commits stay local in this pass (not pushed). Janitor-side consequences live on janitor TRDD-NRF7OJ5H.
 - No PRRD: prrdgrep has no init verb on this host; a missing PRRD does not block work.
 - Upstream for this pass: the janitor's hooks/secret-shield/ (its card TRDD-Q6LPJTPO is in dev there). core/ here is a vendored copy pinned by core/UPSTREAM.json.
 - Commits stay local; this repo is not pushed in this pass.
@@ -30,6 +30,8 @@ approval-datetime: 2026-11-16T01:24:54+0100
 - Increment 5 decisions (main agent, 2026-11-16): ssh-login counts one replacement per command-line segment (documented); the Windows system profiles Public, Default, Default User and All Users stay (not identities, like /Users/Shared). Known oddity pinned by test_j: the always-on /Users/<name> rule is not drive-aware and turns c:/Users/Default/x into c:~/x. pii covers Visa, Mastercard, Amex, Discover, JCB and Diners only; UnionPay, Maestro and RuPay are not redacted.
 - Increment 5 audit (sampled shapes only: 17 samples over 9 rule ids of the janitor credential catalogs): 13 hidden by default; the 4 misses (dckr_pat_, Maven <password> twice, letters-only npmrc authToken) are closed in 54ce571 in the Python layer. Upstream follow-up: add dckr_pat_/dckr_oat_ and the Maven XML password to the janitor shield core (a janitor card), then re-pin core/. Report: reports_dev/sonnet-worker/20261116_030835+0100-inc5.md (gitignored).
 - Known gaps left (2026-11-16): windows-home treats a word followed by / in prose as a path segment (C:\Users\bob and/or redacts "bob and"); a digit-bearing npmrc authToken was redacted in a manual run; by the rule order CRED, listed before NPM_AUTH, does it, but both count as kind cred so the run alone cannot tell which one did; no test pins it.
+- Increment 6 evidence (2026-11-16): consumer search over the Code volume, ~/ai-maestro, the global and 27 local hooksPath dirs and the plugin cache found three callers only: the janitor pre-commit stage 0 (scripts/lib/redact_staged_reports.py), janitor tests/test_redact_staged_reports.py, and the janitor CI step pinned to 16c9a12 (one raw file). Superset check on the janitor reports_dev (27427 text files scanned, 8597 binary or non-UTF-8 not scanned, 60 MB cap): 0 misses; the 14-line family fixture loses no family. Tracked reports/ dry runs, old vs new, identical per file: Overseer 43, ANIME2SVG 302, capfb-wt 0. After the merge: bare sanitize-reports --help exit 0, the same dry-run counts, the janitor helper test 5 passed with the installed command (it needed bun in its real_subprocess markers, janitor 6fa48e71). Without bun on PATH every real run exits 4, by design. test_core_pin now skips .DS_Store (2721071).
+- Open for the owner (2026-11-16): the git-tracked reports/ of Overseer (43 path replacements) and ANIME2SVG (262 path, 34 email, 6 identity) hold unredacted data; they are other projects and are not sanitized without the owner's say.
 
 ## Owner request (verbatim, 2026-11-15)
 
