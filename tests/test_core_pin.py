@@ -40,7 +40,13 @@ def test_every_pinned_file_exists_with_its_pinned_sha256() -> None:
 def test_core_holds_no_unlisted_file() -> None:
     """core/ contains only pinned files, the four own files and node_modules content."""
     allowed = set(pinned()) | OWN_FILES
-    found = {f.relative_to(CORE).as_posix() for f in CORE.rglob("*") if f.is_file() and "node_modules" not in f.relative_to(CORE).parts}
+    # .DS_Store is macOS Finder metadata, written by the OS whenever the folder is shown (one appeared in core/ minutes after
+    # the merge); it is not part of the vendored copy, so it is not counted. Any other unlisted file still fails.
+    found = {
+        f.relative_to(CORE).as_posix()
+        for f in CORE.rglob("*")
+        if f.is_file() and f.name != ".DS_Store" and "node_modules" not in f.relative_to(CORE).parts
+    }
     assert found == allowed, f"unlisted: {sorted(found - allowed)}, absent: {sorted(allowed - found)}"
 
 
