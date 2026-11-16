@@ -1,0 +1,1 @@
+{"name": "report-sanitizer-core", "private": true, "type": "module", "scripts": {"test": "bun test tests"}}
