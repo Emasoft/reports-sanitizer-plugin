@@ -46,7 +46,6 @@ TOKENS = re.compile(
     r"|AIza[0-9A-Za-z_-]{35}"
     r"|hf_[A-Za-z0-9]{30,}"
     r"|npm_[A-Za-z0-9]{36}"
-    r"|dckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}"
     r"|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+"
     r")"
 )
@@ -61,12 +60,7 @@ CRED = re.compile(
     re.IGNORECASE,
 )
 URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*)://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
-# Audit miss closed: Maven settings.xml keeps secrets as <password>literal</password>, with no key=value form for CRED or the shield to see.
-# A value starting with $ (${env.X}), { (Maven-encrypted) or [ (an existing marker) is not a literal secret and stays.
-XML_SECRET = re.compile(r"(<(password|passphrase)>)(?![$\[{])([^<\s]{6,})(</\2>)", re.IGNORECASE)
-# Audit miss closed: an .npmrc :_authToken literal with no digit slipped past cred_repl (unquoted values need a letter AND a digit).
-# ${NPM_TOKEN} (an env reference) and [ (an existing marker) stay.
-NPM_AUTH = re.compile(r"(:_authToken\s*=\s*)(?![$\[])([^\s\x27\"#;]{16,})")
+# Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 SLUG_OTHER = re.compile(r"(?<![A-Za-z0-9])-Users-(?!Shared(?![A-Za-z0-9]))[A-Za-z0-9_.]+?(?=-|/|\s|$)")
 TMP_VAR = re.compile(r"(?:/private)?/var/folders/[A-Za-z0-9_]+/[A-Za-z0-9_]+/T(?![A-Za-z0-9_])")
@@ -86,6 +80,8 @@ LEGACY_KINDS = {
     "assignment": ("[REDACTED]", "cred"),
     "connection-string-key": ("[REDACTED]", "cred"),
     "gitlab-session-cookie": ("[REDACTED]", "cred"),
+    "xml-password": ("[REDACTED]", "cred"),
+    "npmrc-auth-token": ("[REDACTED]", "cred"),
 }
 TOKEN_LEGACY = ("[REDACTED TOKEN]", "token")
 
@@ -253,8 +249,6 @@ def build_rules(roots: tuple[str, ...], terms: tuple[list[str], list[str], list[
         ("bearer", BEARER, lambda m: f"{m.group(1)} [REDACTED]"),
         ("ssh", SSH, "[REDACTED SSH KEY]"),
         ("cred", CRED, cred_repl),
-        ("cred", XML_SECRET, lambda m: f"{m.group(1)}[REDACTED]{m.group(4)}"),
-        ("cred", NPM_AUTH, lambda m: f"{m.group(1)}[REDACTED]"),
         ("url", URL_LOGIN, lambda m: f"{m.group(1)}://[REDACTED]@"),
         ("email", EMAIL, email_repl),
     ]
