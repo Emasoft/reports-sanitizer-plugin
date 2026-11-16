@@ -6,15 +6,18 @@
 """sanitize-reports: redact paths, tokens, credentials, emails and identity terms in text files, in place.
 
 A backstop for report folders, not a gate. Matched values are never printed.
-Exit codes: 0 ok, 1 file error, 2 bad usage.
+Exit codes: 0 ok, 1 file error, 2 bad usage, 4 shield core unavailable.
 """
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import os
 import re
+import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -22,6 +25,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 NUL_PROBE = 8192
 Repl = str | Callable[[re.Match[str]], str]
@@ -61,6 +65,20 @@ TMP_CLAUDE = re.compile(r"(?:/private)?/tmp/claude-\d+")
 USER_PATH = re.compile(r"(?<![\w.~-])/(?:Users|home)/(?!Shared(?![\w.-]))[\w.-]+")
 VOLUME = re.compile(r"(?<![\w.~-])/Volumes/(?!VOLUME(?![\w.-]))[^/\s\"\x27`)\]]+")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
+
+BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
+PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
+SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
+# Shield kind -> (label shown in the output, counter name); every kind not listed is a plain token.
+LEGACY_KINDS = {
+    "private-key": ("[REDACTED PRIVATE KEY]", "key"),
+    "bearer-token": ("[REDACTED]", "bearer"),
+    "url-password": ("[REDACTED]", "url"),
+    "assignment": ("[REDACTED]", "cred"),
+    "connection-string-key": ("[REDACTED]", "cred"),
+    "gitlab-session-cookie": ("[REDACTED]", "cred"),
+}
+TOKEN_LEGACY = ("[REDACTED TOKEN]", "token")
 
 
 def cred_repl(m: re.Match[str]) -> str:
@@ -241,6 +259,110 @@ def write_atomic(path: Path, data: bytes) -> None:
         raise
 
 
+
+class ShieldError(Exception):
+    """The shield core failed; not an OSError on purpose, so a dead shield is never counted as a file error."""
+
+
+class Shield:
+    """One long-lived bun process running shield_bridge.ts, spoken to in JSON lines."""
+
+    def __init__(self, bun: str) -> None:
+        self._bun = bun
+        self._proc: subprocess.Popen[str] | None = None
+        self._err: IO[bytes] | None = None
+
+    def _start(self) -> subprocess.Popen[str]:
+        if self._proc is None:
+            self._err = tempfile.TemporaryFile()  # noqa: SIM115 - lives as long as the bun process; close() releases it
+            # cwd is the bridge folder: bun reads bunfig.toml (preload) and .env from its working directory, and this tool runs as a
+            # pre-commit inside arbitrary repos.
+            self._proc = subprocess.Popen(
+                [self._bun, "run", str(BRIDGE)],
+                cwd=BRIDGE.parent,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._err,
+                text=True,
+                encoding="utf-8",
+            )
+        return self._proc
+
+    def _stderr_tail(self) -> str:
+        if self._err is None:
+            return ""
+        self._err.seek(0)
+        return self._err.read().decode("utf-8", errors="replace").strip()[-300:]
+
+    def redact(self, text: str) -> tuple[str, dict[str, int]]:
+        proc = self._start()
+        assert proc.stdin is not None and proc.stdout is not None
+        try:
+            proc.stdin.write(json.dumps({"t": text}) + "\n")
+            proc.stdin.flush()
+        except OSError as e:
+            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}): {self._stderr_tail()}") from None
+        line = proc.stdout.readline()
+        if not line:
+            raise ShieldError(f"the shield process ended without an answer: {self._stderr_tail()}")
+        try:
+            resp = json.loads(line)
+        except ValueError:
+            raise ShieldError("the shield answered with invalid JSON") from None
+        if not isinstance(resp, dict):
+            raise ShieldError("the shield answer is not an object")
+        if "error" in resp:
+            raise ShieldError(str(resp["error"]))
+        out, hits = resp.get("t"), resp.get("h")
+        if not isinstance(out, str) or not isinstance(hits, dict):
+            raise ShieldError("the shield answer lacks t or h")
+        return out, hits
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is not None:
+            assert proc.stdin is not None and proc.stdout is not None
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+        if self._err is not None:
+            self._err.close()
+            self._err = None
+
+
+def sanitize_text(text: str, rules: list[Rule], shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
+    """Shield first, then every Python rule. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
+    originals: list[str] = []
+
+    def protect(m: re.Match[str]) -> str:
+        originals.append(m.group(0))
+        return f"[JANITOR-REDACTED:rs{nonce}x{len(originals) - 1}]"
+
+    shielded, hits = shield.redact(PROTECT.sub(protect, text))
+    kinds: list[str] = []
+
+    def park(m: re.Match[str]) -> str:
+        if m.group(1).startswith(f"rs{nonce}x"):
+            return m.group(0)
+        kinds.append(m.group(1))
+        return f"[REDACTED-{nonce}-{len(kinds) - 1}]"
+
+    parked = SHIELD_MARK.sub(park, shielded)
+    restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}x(\d+)\]", lambda m: originals[int(m.group(1))], parked)
+    out, counts = apply_rules(restored, rules)
+    out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], out)
+    for kind, n in hits.items():
+        counts[LEGACY_KINDS.get(kind, TOKEN_LEGACY)[1]] += n
+    return out, counts
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sanitize-reports", description="Redact paths, secrets, emails and identity terms in text files, in place.")
     ap.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
@@ -262,55 +384,69 @@ def main(argv: list[str] | None = None) -> int:
     if args.project_root and not os.path.isdir(args.project_root):
         ap.error(f"--project-root is not a directory: {args.project_root}")
 
+    bun = shutil.which("bun")
+    if bun is None or not BRIDGE.is_file():
+        print("sanitize-reports: bun is required (the secret shield core runs in bun): https://bun.sh", file=sys.stderr)
+        return 4
+
     terms = identity_terms(args.extra)
     rules_cache: dict[tuple[str, ...], list[Rule]] = {}
     toplevel_cache: dict[str, str | None] = {}
     env_root = os.environ.get("CLAUDE_PROJECT_DIR")
     changed = skipped = errors = total = 0
     kinds_total: Counter[str] = Counter()
+    shield = Shield(bun)
+    nonce = secrets.token_hex(6)
 
-    for f in collect(targets):
-        try:
-            if f.is_symlink() or not f.is_file():
-                skipped += 1
-                continue
-            raw = f.read_bytes()
-            if b"\0" in raw[:NUL_PROBE]:
-                skipped += 1
-                continue
+    try:
+        for f in collect(targets):
             try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                skipped += 1
-                continue
-            parent = str(f.resolve().parent)
-            roots: list[str] = []
-            if args.project_root:
-                roots.append(os.path.abspath(args.project_root))
-            else:
-                if parent not in toplevel_cache:
-                    toplevel_cache[parent] = git_toplevel(parent)
-                if toplevel_cache[parent]:
-                    roots.append(toplevel_cache[parent])
-            if env_root:
-                roots.append(env_root)
-            key = tuple(sorted(set(roots)))
-            if key not in rules_cache:
-                rules_cache[key] = build_rules(key, terms)
-            new_text, counts = apply_rules(text, rules_cache[key])
-            if new_text == text:
-                continue
-            if not args.dry_run:
-                write_atomic(f, new_text.encode("utf-8"))
-            n = sum(counts.values())
-            total += n
-            kinds_total.update(counts)
-            changed += 1
-            kind_list = ", ".join(sorted(counts))
-            print(f"{f}: {n} replacements ({kind_list})")
-        except OSError as e:
-            errors += 1
-            print(f"{f}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+                if f.is_symlink() or not f.is_file():
+                    skipped += 1
+                    continue
+                raw = f.read_bytes()
+                if b"\0" in raw[:NUL_PROBE]:
+                    skipped += 1
+                    continue
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    skipped += 1
+                    continue
+                parent = str(f.resolve().parent)
+                roots: list[str] = []
+                if args.project_root:
+                    roots.append(os.path.abspath(args.project_root))
+                else:
+                    if parent not in toplevel_cache:
+                        toplevel_cache[parent] = git_toplevel(parent)
+                    if toplevel_cache[parent]:
+                        roots.append(toplevel_cache[parent])
+                if env_root:
+                    roots.append(env_root)
+                key = tuple(sorted(set(roots)))
+                if key not in rules_cache:
+                    rules_cache[key] = build_rules(key, terms)
+                new_text, counts = sanitize_text(text, rules_cache[key], shield, nonce)
+                if new_text == text:
+                    continue
+                if not args.dry_run:
+                    write_atomic(f, new_text.encode("utf-8"))
+                n = sum(counts.values())
+                total += n
+                kinds_total.update(counts)
+                changed += 1
+                kind_list = ", ".join(sorted(counts))
+                print(f"{f}: {n} replacements ({kind_list})")
+            except OSError as e:
+                errors += 1
+                print(f"{f}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+    except ShieldError as e:
+        # Fail closed: the file being processed was not written.
+        print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
+        return 4
+    finally:
+        shield.close()
 
     verb = "would change" if args.dry_run else "changed"
     print(f"summary: {verb} {changed} files, {total} replacements, {skipped} skipped, {errors} errors")

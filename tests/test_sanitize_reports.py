@@ -91,7 +91,8 @@ def test_c_credential_assignments(tmp_path: Path) -> None:
     assert "\"client_secret\": \"[REDACTED]\"" in out
     assert "GITHUB_TOKEN=[REDACTED]" in out
     assert "tokens: 37,911" in out
-    assert "token: short1" in out
+    # The shield core hides short assignment values the Python cred rule leaves visible (union: hides more, never less; TRDD-ZADXHV6W).
+    assert "token: [REDACTED]" in out
     assert "password: yourpasswordhere" in out  # unquoted, letters only: not a credential shape
     assert "hunter2" not in out
 
