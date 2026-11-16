@@ -173,9 +173,71 @@ def term_regex(terms: list[str]) -> re.Pattern[str] | None:
 
 Rule = tuple[str, re.Pattern[str], Repl]
 
+GROUPS = ("pii", "windows-home", "ssh-login")
+# Opt-in groups (--group NAME), off by default. They run after the shield and before the Python rules above, so the markers they write
+# ([REDACTED CARD], ~, [REDACTED]@) are never re-matched by those rules: cred_repl and email_repl skip them (tests/test_groups.py pins it).
+# A card is 13 to 19 ASCII digits with at most one space or dash between digits, not inside a longer digit or word run, Luhn-valid and
+# starting with a known issuer prefix of the right length (issuer_ok: Luhn alone passes 1 in 10 random runs, e.g. millisecond timestamps).
+CARD = re.compile(r"(?<![A-Za-z0-9_])(?<![0-9][ -])[0-9](?:[ -]?[0-9]){12,18}(?![A-Za-z0-9_])(?![ -][0-9])")
+# C:\Users\name, c:/users/name and the JSON-escaped C:\\Users\\name, replaced by ~ like the Unix /Users/name rule.
+# The system profiles Public, Default, Default User and All Users are not identities and stay.
+WIN_HOME = re.compile(
+    r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|/)(?i:Users)(?:\\\\|\\|/)(?!(?i:Public|Default|All)(?![\w.-]))[^\\/\s\"\x27`<>|:*?]+"
+)
+# One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
+SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
+SSH_USER = re.compile(r"(?<![\w.-])([^\s@:/\"\x27<>\[\]]+)@(?=[A-Za-z0-9\[])")
 
-def build_rules(roots: tuple[str, ...], terms: tuple[list[str], list[str], list[str]]) -> list[Rule]:
+def luhn_ok(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+def issuer_ok(d: str) -> bool:
+    """A known card issuer prefix whose length matches. Luhn alone passes about 1 in 10 random digit runs, so a 13-digit
+    millisecond timestamp or an order number would be redacted as a card; the prefix and length check removes nearly all of them."""
+    n = len(d)
+    if d[0] == "4":  # Visa
+        return n in (13, 16, 19)
+    if 51 <= int(d[:2]) <= 55 or 2221 <= int(d[:4]) <= 2720:  # Mastercard
+        return n == 16
+    if d[:2] in ("34", "37"):  # American Express
+        return n == 15
+    if d[:4] == "6011" or 644 <= int(d[:3]) <= 649 or d[:2] == "65":  # Discover
+        return 16 <= n <= 19
+    if 3528 <= int(d[:4]) <= 3589:  # JCB
+        return 16 <= n <= 19
+    if 300 <= int(d[:3]) <= 305 or d[:2] in ("36", "38"):  # Diners Club
+        return 14 <= n <= 19
+    return False
+
+def card_repl(m: re.Match[str]) -> str:
+    digits = re.sub(r"[^0-9]", "", m.group(0))
+    return "[REDACTED CARD]" if issuer_ok(digits) and luhn_ok(digits) else m.group(0)
+
+def ssh_cmd_repl(m: re.Match[str]) -> str:
+    # git is a service account, not an identity: git@github.com stays visible.
+    return SSH_USER.sub(lambda u: u.group(0) if u.group(1).lower() == "git" else "[REDACTED]@", m.group(0))
+
+def group_rules(groups: tuple[str, ...]) -> list[Rule]:
+    rules: list[Rule] = []
+    if "pii" in groups:
+        rules.append(("card", CARD, card_repl))
+    if "windows-home" in groups:
+        rules.append(("home", WIN_HOME, "~"))
+    if "ssh-login" in groups:
+        rules.append(("ssh-user", SSH_CMD, ssh_cmd_repl))
+    return rules
+
+
+def build_rules(roots: tuple[str, ...], terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> list[Rule]:
     rules: list[Rule] = [
+        *group_rules(groups),
         ("key", PEM, "[REDACTED PRIVATE KEY]"),
         ("token", TOKENS, "[REDACTED TOKEN]"),
         ("bearer", BEARER, lambda m: f"{m.group(1)} [REDACTED]"),
@@ -376,9 +438,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="print one JSON document on stdout instead of the per-file text lines (any mode)")
     ap.add_argument("--project-root", metavar="DIR", help="project root to replace with $CLAUDE_PROJECT_DIR (default: git toplevel of each file)")
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
+    ap.add_argument(
+        "--group",
+        action="append",
+        default=[],
+        choices=GROUPS,
+        help="enable an opt-in redaction group, repeatable, off by default: pii = payment card numbers (Luhn-checked), "
+        "windows-home = Windows home paths, ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays)",
+    )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
     args = ap.parse_args(argv)
     mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
+    groups = tuple(g for g in GROUPS if g in args.group)
 
     if args.paths:
         targets = [Path(p) for p in args.paths]
@@ -439,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
                     roots.append(env_root)
                 key = tuple(sorted(set(roots)))
                 if key not in rules_cache:
-                    rules_cache[key] = build_rules(key, terms)
+                    rules_cache[key] = build_rules(key, terms, groups)
                 new_text, counts = sanitize_text(text, rules_cache[key], shield, nonce)
                 if new_text == text:
                     continue

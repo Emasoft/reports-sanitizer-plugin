@@ -4,7 +4,7 @@
 
 ## Usage
 
-    sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [PATH...]
+    sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [--group NAME]... [PATH...]
 
 PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
 
@@ -25,6 +25,14 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 - `scheme://user:pass@host` logins; emails (except noreply and example addresses).
 - Paths: project root -> `$CLAUDE_PROJECT_DIR`, plugin env roots, Claude project slugs, temp dirs -> `$TMPDIR`, `/private/tmp/claude-<uid>`, home and `/Users/<name>`, `/home/<name>` -> `~`, other `/Volumes/<name>` -> `/Volumes/VOLUME`.
 - Username -> `USER`, hostname -> `HOST`, `--extra` terms -> `[REDACTED]`.
+
+## Opt-in groups
+
+Off by default (they hide forms that are ordinary text in many reports); enable with a repeatable `--group NAME`, also with `--scan`, `--dry-run` and `--json`. They run after the secret shield and before the rules above. `--json` names their kinds.
+
+- `pii` (kind `card`): payment card numbers -> `[REDACTED CARD]`. 13 to 19 digits with at most one space or dash between digits, not inside a longer digit or word run, passing the Luhn check AND starting with a known issuer prefix of the right length (Visa, Mastercard, American Express, Discover, JCB, Diners Club). Luhn alone passes about 1 in 10 random digit runs, so a millisecond timestamp would be hidden.
+- `windows-home` (kind `home`): `C:\Users\name`, `c:/users/name` and the JSON-escaped `C:\\Users\\name` (any drive letter) -> `~`, as the Unix `/Users/name` rule does; `Public`, `Default`, `Default User` and `All Users` stay for this group. Exception: the always-on Unix `/Users/<name>` rule is not drive-aware and still rewrites the forward-slash form `c:/Users/Default/x` to `c:~/x`; the backslash forms stay untouched.
+- `ssh-login` (kind `ssh-user`): the user of `user@host` on a line (up to `;`, `|` or `&`) that holds the word `ssh`, `scp`, `sftp`, `rsync` or `mosh`, options between included, and in `ssh://` URLs -> `[REDACTED]@host`. The user `git` stays (a service account). One replacement is counted per command line.
 
 ## What it cannot see
 

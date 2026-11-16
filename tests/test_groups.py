@@ -1,0 +1,218 @@
+"""Tests of the opt-in --group redaction groups (pii, windows-home, ssh-login): real bun, real subprocess runs, no mocks."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+ALL_GROUPS = ["--group", "pii", "--group", "windows-home", "--group", "ssh-login"]
+
+
+def luhn_valid(digits: str) -> bool:
+    """The test's own Luhn check (independent of the tool's)."""
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2 == 1:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return total % 10 == 0
+
+
+def make_number(prefix: str, length: int) -> str:
+    """A Luhn-valid digit string with this prefix and length, built at run time (never a real card)."""
+    body = (prefix + "2468135790" * 3)[: length - 1]
+    for check in "0123456789":
+        if luhn_valid(body + check):
+            return body + check
+    raise AssertionError("no check digit found")
+
+
+def break_luhn(number: str) -> str:
+    """The same number with the last digit changed so the Luhn check fails."""
+    last = (int(number[-1]) + 1) % 10
+    out = number[:-1] + str(last)
+    assert not luhn_valid(out)
+    return out
+
+
+def groups_of(number: str, sizes: tuple[int, ...], sep: str) -> str:
+    parts, pos = [], 0
+    for s in sizes:
+        parts.append(number[pos : pos + s])
+        pos += s
+    assert pos == len(number)
+    return sep.join(parts)
+
+
+USER = "zelda" + "." + "quill"  # a user name no real account here carries
+HOST = "dev" + "box"
+VISA16 = make_number("4", 16)
+VISA13 = make_number("4", 13)
+MC_2SERIES = make_number("2500", 16)
+AMEX15 = make_number("37", 15)
+DISCOVER19 = make_number("6011", 19)
+JCB16 = make_number("3530", 16)
+DINERS14 = make_number("36", 14)
+CARDS = [
+    VISA16,
+    groups_of(VISA16, (4, 4, 4, 4), " "),
+    groups_of(AMEX15, (4, 6, 5), "-"),
+    VISA13,
+    MC_2SERIES,
+    DISCOVER19,
+    JCB16,
+    DINERS14,
+]
+CARD_TEXT = "".join(f"card {c} end\n" for c in CARDS)
+WIN_TEXT = (
+    f"open C:\\Users\\{USER}\\Documents\\x.txt now\n"
+    f"open d:/users/{USER}/work/y.txt now\n"
+    f'json "C:\\\\Users\\\\{USER}\\\\z.txt" end\n'
+)
+WIN_WANT = "open ~\\Documents\\x.txt now\nopen ~/work/y.txt now\njson \"~\\\\z.txt\" end\n"
+SSH_TEXT = (
+    f"ssh {USER}@{HOST}\n"
+    f"ssh -i key.pem -p 22 {USER}@{HOST} uptime\n"
+    f"scp -P 22 file.txt {USER}@{HOST}:/tmp/\n"
+    f"rsync -av a/ {USER}@{HOST}:b/\n"
+    f"mosh {USER}@{HOST}\n"
+    f"sftp {USER}@{HOST}\n"
+    f"clone ssh://{USER}@{HOST}:2222/repo\n"
+)
+SSH_WANT = SSH_TEXT.replace(f"{USER}@", "[REDACTED]@")
+
+
+def run(*args: str) -> subprocess.CompletedProcess[str]:
+    e = dict(os.environ)
+    e.pop("CLAUDE_PROJECT_DIR", None)
+    e.pop("SANITIZE_REPORTS_EXTRA", None)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False)
+
+
+def sanitize(tmp_path: Path, text: str, *flags: str) -> str:
+    f = tmp_path / "report.md"
+    f.write_text(text, encoding="utf-8")
+    res = run(*flags, str(f))
+    assert res.returncode == 0, res.stderr
+    return f.read_text(encoding="utf-8")
+
+
+def test_a_pii_hides_every_card_form(tmp_path: Path) -> None:
+    """The pii group hides plain, space-grouped and dash-grouped card numbers of every known issuer and length."""
+    out = sanitize(tmp_path, CARD_TEXT, "--group", "pii")
+    assert out == "card [REDACTED CARD] end\n" * len(CARDS)
+    for c in CARDS:
+        assert c not in out
+
+
+def test_b_windows_home_hides_the_user_name(tmp_path: Path) -> None:
+    """The windows-home group replaces a Windows home path (backslash, forward slash, JSON-escaped, any drive, any case) with ~."""
+    assert sanitize(tmp_path, WIN_TEXT, "--group", "windows-home") == WIN_WANT
+
+
+def test_c_ssh_login_hides_the_user_part(tmp_path: Path) -> None:
+    """The ssh-login group hides the user of user@host after ssh, scp, sftp, rsync, mosh (options between) and in ssh:// URLs."""
+    assert sanitize(tmp_path, SSH_TEXT, "--group", "ssh-login") == SSH_WANT
+
+
+def test_d_every_group_is_off_by_default(tmp_path: Path) -> None:
+    """Without --group a scan finds nothing in text full of card, Windows home and ssh login forms."""
+    f = tmp_path / "report.md"
+    f.write_text(CARD_TEXT + f"open C:\\Users\\{USER}\\x.txt\n" + SSH_TEXT, encoding="utf-8")
+    before = f.read_bytes()
+    res = run("--scan", str(f))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f.read_bytes() == before
+    # Control: the same file does produce findings once the groups are on.
+    assert run("--scan", *ALL_GROUPS, str(f)).returncode == 3
+
+
+def test_e_look_alikes_stay_visible(tmp_path: Path) -> None:
+    """Luhn-failing runs, a Luhn-passing 13-digit timestamp without issuer prefix, dates, versions, longer digit runs, ssh git@ and backslash system profiles stay."""
+    timestamp13 = make_number("17", 13)  # Luhn-valid on purpose: only the issuer prefix check keeps it visible
+    assert luhn_valid(timestamp13)
+    lines = [
+        f"bad luhn {break_luhn(VISA16)}",
+        f"bad luhn spaced {groups_of(break_luhn(VISA16), (4, 4, 4, 4), ' ')}",
+        f"epoch ms {timestamp13}",
+        f"wrong length for the issuer {make_number('4', 14)}",
+        "iso 2026-11-16 02:47:46 and 2026-11-16T01:24:54+0100",
+        "compact 20261116_014451 and 20261116 014451",
+        "version 10.20.30 build 1.2.3-rc4",
+        f"longer run {VISA16}1234567",
+        f"word run abc{VISA16}",
+        f"underscore {VISA16}_x",
+        f"grouped but longer {groups_of(VISA16, (4, 4, 4, 4), ' ')} 1234",
+        f"ssh git@{HOST} and scp x.txt git@{HOST}:y.txt",
+        "system profile C:\\Users\\Public\\Documents and C:\\Users\\Default\\x and C:\\Users\\All Users\\y",
+    ]
+    f = tmp_path / "report.md"
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    before = f.read_bytes()
+    res = run("--scan", *ALL_GROUPS, str(f))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f.read_bytes() == before
+
+
+def test_f_a_second_run_is_a_fixed_point(tmp_path: Path) -> None:
+    """After a write run with all groups, a second write run changes nothing and a scan finds nothing."""
+    f = tmp_path / "report.md"
+    f.write_text(CARD_TEXT + WIN_TEXT + SSH_TEXT + f"mail ssh {USER}@{HOST}.example.net\n", encoding="utf-8")
+    assert run(*ALL_GROUPS, str(f)).returncode == 0
+    first = f.read_bytes()
+    assert run(*ALL_GROUPS, str(f)).returncode == 0
+    assert f.read_bytes() == first
+    assert run("--scan", *ALL_GROUPS, str(f)).returncode == 0
+
+
+def test_g_later_rules_do_not_rewrite_the_new_markers(tmp_path: Path) -> None:
+    """The email and credential rules leave [REDACTED]@host.tld and [REDACTED CARD] alone, so each hit counts once under its own kind."""
+    f = tmp_path / "report.md"
+    f.write_text(f"ssh {USER}@{HOST}.example.net\ncard {VISA16}\n", encoding="utf-8")
+    res = run("--json", *ALL_GROUPS, str(f))
+    assert res.returncode == 0, res.stderr
+    assert f.read_text(encoding="utf-8") == "ssh [REDACTED]@devbox.example.net\ncard [REDACTED CARD]\n"
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"card": 1, "ssh-user": 1}
+
+
+@pytest.mark.parametrize("mode", [[], ["--dry-run"], ["--scan"]], ids=["write", "dry-run", "scan"])
+def test_h_json_kinds_include_the_new_kinds(tmp_path: Path, mode: list[str]) -> None:
+    """--group works with every mode and with --json, whose kinds name card, home and ssh-user; only write mode changes the file."""
+    f = tmp_path / "report.md"
+    f.write_text(f"card {VISA16}\nopen C:\\Users\\{USER}\\x\nssh {USER}@{HOST}\n", encoding="utf-8")
+    before = f.read_bytes()
+    res = run(*mode, "--json", *ALL_GROUPS, str(f))
+    assert res.returncode == (3 if mode == ["--scan"] else 0), res.stderr
+    doc = json.loads(res.stdout)
+    assert doc["files"][0]["kinds"] == {"card": 1, "home": 1, "ssh-user": 1}
+    assert doc["summary"]["replacements"] == 3
+    assert (f.read_bytes() != before) == (mode == [])
+    for value in (VISA16, USER):
+        assert value not in res.stdout
+
+
+def test_i_unknown_group_is_bad_usage(tmp_path: Path) -> None:
+    """A group name that does not exist is bad usage: exit 2 and nothing on stdout."""
+    f = tmp_path / "report.md"
+    f.write_text("x\n", encoding="utf-8")
+    res = run("--group", "nope", str(f))
+    assert res.returncode == 2
+    assert res.stdout == ""
+
+
+def test_j_groups_leave_git_email_and_forward_slash_system_profile_to_the_default_rules(tmp_path: Path) -> None:
+    """git@github.com and c:/Users/Default/x are changed only by the always-on email and path rules; the groups add no ssh-user or home hit for them. Pins current behaviour (the always-on path rule yields c:~/x): update the expected kinds if that rule becomes drive-aware."""
+    f = tmp_path / "report.md"
+    f.write_text("clone git@github.com:acme/repo.git\nc:/Users/Default/x\n", encoding="utf-8")
+    res = run("--scan", "--json", "--group", "windows-home", "--group", "ssh-login", str(f))
+    assert res.returncode == 3, res.stderr
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"email": 1, "path": 1}
