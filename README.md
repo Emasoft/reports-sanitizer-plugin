@@ -4,7 +4,7 @@
 
 ## Usage
 
-    sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [--group NAME]... [PATH...]
+    sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [--group NAME]... [PATH... | --stdin]
 
 PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
 
@@ -13,6 +13,7 @@ Requires [bun](https://bun.sh) on PATH: the shield core (`core/`) runs in bun. W
 - `--dry-run` reports what would change and writes nothing.
 - `--scan` writes nothing and exits 3 when at least one file has a finding (a change the redactor would make); its text output is the dry-run output. It cannot be combined with `--dry-run`.
 - `--json` prints one JSON document on stdout instead of the per-file text lines, in any mode (write mode still writes): `{"mode": "write"|"dry-run"|"scan", "files": [{"path", "replacements", "kinds": {kind: count}}], "summary": {"changed", "replacements", "skipped", "errors"}}`. It holds counts only, never a value or a position, and is not printed on exit 2 or 4. Error lines stay on stderr.
+- `--stdin` is a filter: it reads all of stdin as bytes, redacts it with the same rules a file gets (`--project-root`, `$CLAUDE_PROJECT_DIR`, the git toplevel of the current directory, `--group` and `--extra` apply) and writes the result to stdout in one write after redaction is complete; input with no finding comes back byte for byte (CRLF and BOM kept). The `<stdin>: n replacements (kinds)` line and the `summary:` line go to stderr. It takes no PATH (exit 2) and refuses `--json` in write mode (exit 2), because stdout carries the text. With `--dry-run` or `--scan` the input is never printed: the report (or `--json`) goes to stdout with the path `<stdin>`, and `--scan` exits 3 on a finding. Input with a NUL byte in its first 8 KB or invalid UTF-8 exits 1 with nothing on stdout; a shield failure exits 4 with nothing on stdout; a stdout write error exits 1. The whole input is held in memory and sent to bun as one JSON line: no size cap.
 
 Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shield core unavailable or failed. When several apply, the first of 2, 4, 1, 3, 0 wins.
 
@@ -38,6 +39,8 @@ Off by default (they hide forms that are ordinary text in many reports); enable 
 ## What it cannot see
 
 It matches shapes, not meaning. It cannot know system state (a hostname or account name outside the listed terms), secrets without a recognisable shape or key name, quoted configuration with free-form values, or text in binary / non-UTF-8 files (skipped). It is a backstop, not a gate: review reports that matter before publishing.
+
+With `--stdin` the whole input is held in memory and sent to bun as one JSON line: there is no size cap, so a very large stream costs memory in proportion.
 
 The `windows-home` group reads a word followed by `/` in prose as a path segment: `C:\Users\bob and/or` hides `bob and`.
 

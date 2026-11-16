@@ -10,6 +10,7 @@ Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (--scan only), 4 shield 
 When several conditions hold at once the highest-priority one wins: 2 (bad usage), then 4, then 1, then 3, then 0.
 --scan never writes; a finding is a change the redactor would make. --json prints one JSON document on stdout in place of the per-file
 text lines (counts and kinds only, never a value or a position); it is not printed when the exit code is 2 or 4.
+--stdin is a filter: it reads all of stdin into memory (no size cap) and, in write mode, writes the redacted text to stdout with the report on stderr.
 """
 
 from __future__ import annotations
@@ -436,12 +437,85 @@ def sanitize_text(text: str, rules: list[Rule], shield: Shield, nonce: str) -> t
     return out, counts
 
 
+def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], terms: tuple[list[str], list[str], list[str]], bun: str) -> int:
+    """--stdin filter: the whole of stdin goes through the same rules a file gets. Write mode puts the redacted text on stdout and the
+    report on stderr; --dry-run and --scan print only the report on stdout (never the input). The input is held in memory and sent to
+    bun as one JSON line, so there is no size cap."""
+    try:
+        raw = sys.stdin.buffer.read()
+    except OSError as e:
+        print(f"<stdin>: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+        return 1
+    if b"\0" in raw[:NUL_PROBE]:
+        print("<stdin>: error: binary input (NUL byte)", file=sys.stderr)
+        return 1
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        print("<stdin>: error: input is not valid UTF-8", file=sys.stderr)
+        return 1
+    roots: list[str] = []
+    if args.project_root:
+        roots.append(os.path.abspath(args.project_root))
+    else:
+        top = git_toplevel(os.getcwd())
+        if top:
+            roots.append(top)
+    env_root = os.environ.get("CLAUDE_PROJECT_DIR")
+    if env_root:
+        roots.append(env_root)
+    rules = build_rules(tuple(sorted(set(roots))), terms, groups)
+    shield = Shield(bun)
+    try:
+        new_text, counts = sanitize_text(text, rules, shield, secrets.token_hex(6))
+    except ShieldError as e:
+        # Fail closed: nothing has been written to stdout yet.
+        print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
+        return 4
+    finally:
+        shield.close()
+
+    changed = new_text != text
+    n = sum(counts.values()) if changed else 0
+    if mode == "write":
+        # ONE bytes write after redaction is complete: fail closed (a shield failure above leaves stdout empty, never half-redacted
+        # text) and no text-mode newline or locale translation, so an input with no finding is echoed byte-exact (CRLF, BOM kept).
+        # It runs before the report so a failed write never leaves a "changed" summary on stderr next to exit status 1.
+        try:
+            sys.stdout.buffer.write(new_text.encode("utf-8") if changed else raw)
+            sys.stdout.buffer.flush()
+        except OSError as e:
+            # Point stdout at devnull so the interpreter's exit-time flush of the buffered bytes does not raise a second time.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            print(f"<stdout>: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+            return 1
+    # In write mode stdout carries the text, so the report goes to stderr; --json is refused there (main), so it always lands on stdout.
+    report = sys.stderr if mode == "write" else sys.stdout
+    if args.json:
+        records = [{"path": "<stdin>", "replacements": n, "kinds": dict(sorted(counts.items()))}] if changed else []
+        summary = {"changed": int(changed), "replacements": n, "skipped": 0, "errors": 0}
+        print(json.dumps({"mode": mode, "files": records, "summary": summary}), file=report)
+    else:
+        if changed:
+            kind_list = ", ".join(sorted(counts))
+            print(f"<stdin>: {n} replacements ({kind_list})", file=report)
+        verb = "changed" if mode == "write" else "would change"
+        print(f"summary: {verb} {int(changed)} files, {n} replacements, 0 skipped, 0 errors", file=report)
+    return 3 if mode == "scan" and changed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sanitize-reports", description="Redact paths, secrets, emails and identity terms in text files, in place.")
     mode_group = ap.add_mutually_exclusive_group()
     mode_group.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
     mode_group.add_argument("--scan", action="store_true", help="write nothing; exit 3 when any file would change (a finding)")
     ap.add_argument("--json", action="store_true", help="print one JSON document on stdout instead of the per-file text lines (any mode)")
+    ap.add_argument(
+        "--stdin",
+        action="store_true",
+        help="filter mode: redact standard input and write the result to stdout (report and summary on stderr); with --dry-run or --scan "
+        "nothing but the report goes to stdout; takes no PATH; the whole input is held in memory, there is no size cap",
+    )
     ap.add_argument("--project-root", metavar="DIR", help="project root to replace with $CLAUDE_PROJECT_DIR (default: git toplevel of each file)")
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
     ap.add_argument(
@@ -457,7 +531,14 @@ def main(argv: list[str] | None = None) -> int:
     mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
     groups = tuple(g for g in GROUPS if g in args.group)
 
-    if args.paths:
+    if args.stdin and args.paths:
+        ap.error("--stdin reads standard input and takes no PATH")
+    if args.stdin and args.json and mode == "write":
+        ap.error("--json cannot be combined with --stdin in write mode: stdout carries the redacted text (use --dry-run or --scan)")
+    targets: list[Path]
+    if args.stdin:
+        targets = []
+    elif args.paths:
         targets = [Path(p) for p in args.paths]
     else:
         top = git_toplevel(os.getcwd())
@@ -476,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
         return 4
 
     terms = identity_terms(args.extra)
+    if args.stdin:
+        return run_stdin(args, mode, groups, terms, bun)
     rules_cache: dict[tuple[str, ...], list[Rule]] = {}
     toplevel_cache: dict[str, str | None] = {}
     env_root = os.environ.get("CLAUDE_PROJECT_DIR")

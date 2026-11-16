@@ -2,9 +2,11 @@
 
 Purpose: backstop script that redacts paths, tokens, credentials, emails and identity terms in text report files, in place, with no agent tokens spent.
 
-CLI: `sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [--group NAME]... [PATH...]`. PATH = files or dirs (recursed, symlinks not followed, .git skipped). Default PATH = `<git toplevel of cwd>/reports`. Text files only (skip: NUL in first 8 KB, or not valid UTF-8; counted as skipped). Atomic in-place write (temp file in same dir + os.replace, mode kept). Idempotent. One line per changed file `<path>: <n> replacements (<kinds>)` then a summary; matched values are never printed.
+CLI: `sanitize-reports [--dry-run | --scan] [--json] [--project-root DIR] [--extra TERM]... [--group NAME]... [PATH... | --stdin]`. PATH = files or dirs (recursed, symlinks not followed, .git skipped). Default PATH = `<git toplevel of cwd>/reports`. Text files only (skip: NUL in first 8 KB, or not valid UTF-8; counted as skipped). Atomic in-place write (temp file in same dir + os.replace, mode kept). Idempotent. One line per changed file `<path>: <n> replacements (<kinds>)` then a summary; matched values are never printed.
 
 Requirement: bun on PATH (the shield core in `core/` runs in bun); without it the tool exits 4 and changes nothing.
+
+`--stdin` (filter mode; no PATH, else exit 2): reads all of stdin as bytes, decodes UTF-8, runs the same redaction a file gets (roots = `--project-root` if given else the git toplevel of the cwd, plus `$CLAUDE_PROJECT_DIR`; `--group` and `--extra` apply). Write mode: after redaction is complete, ONE `sys.stdout.buffer.write` then flush (fail closed; no text-mode newline or locale translation); input with no finding is echoed byte-exact; the `<stdin>: n replacements (kinds)` line and the `summary:` line go to stderr; `--json` is refused (exit 2) because stdout carries the text. `--dry-run`/`--scan`: the input is never printed; report and `--json` go to stdout with path `<stdin>`; `--scan` exits 3 on findings. Fail closed: NUL in the first 8 KB or invalid UTF-8 -> error line on stderr, exit 1, nothing on stdout; shield failure -> exit 4, nothing on stdout; stdout write error (BrokenPipeError/OSError) -> stderr line, exit 1.
 
 `--scan`: writes nothing; a finding is a change the redactor would make; text output as `--dry-run`; exit 3 when at least one file has a finding. Exclusive with `--dry-run`. `--json` (any mode; write mode still writes): one JSON document on stdout instead of the per-file text lines, `{"mode": "write"|"dry-run"|"scan", "files": [{"path", "replacements", "kinds": {kind: count}}], "summary": {"changed", "replacements", "skipped", "errors"}}`; counts only, no values, no line numbers or positions; not printed on exit 2 or 4; error lines stay on stderr. The shield's stderr text is never copied into a message (it can quote scanned text); a shield failure message carries bun's exit status only.
 
@@ -24,3 +26,5 @@ h. Opt-in groups, off by default, enabled by a repeatable `--group NAME` (choice
 Tests: real files in tmp_path, one per rule a-g, idempotence, binary/non-UTF-8 skip, dry-run, mode kept, stdout never leaks, false-positive guards, then gitleaks on sanitized fixtures. Real-data check on a COPY of apple-docs-mcp/reports only.
 
 Limits: a backstop, not a gate. Cannot see system state or quoted configuration that does not match a pattern.
+
+Stdin mode: the whole input is read into memory and sent to bun as one JSON line, so there is no size cap (card CZ490G83).
