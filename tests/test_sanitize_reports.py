@@ -116,7 +116,7 @@ def test_f_project_root_and_plugin_paths_stay(tmp_path: Path) -> None:
     src = f"file {root}/src/a.py\n/opt/plugins/cache/x/1.0.0/hooks.json\n/opt/data/plug/state.json\n/x/.claude/projects/-opt-proj/memory\n"
     env = {"CLAUDE_PROJECT_DIR": root, "CLAUDE_PLUGIN_ROOT": "/opt/plugins/cache/x/1.0.0", "CLAUDE_PLUGIN_DATA": "/opt/data/plug"}
     assert sanitize(tmp_path, src, env=env) == src
-    # --project-root is accepted and ignored: an existing caller passing it must neither fail nor get a mask.
+    # --project-root is accepted and ignored: installed janitor versions still pass it and must neither fail nor get a mask.
     assert sanitize(tmp_path, src, "--project-root", root, env=env) == src
 
 

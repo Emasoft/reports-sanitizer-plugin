@@ -25,7 +25,7 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 - Credential assignments (`password`, `secret`, `token`, `api_key`, `cookie`, ... also with a prefix such as `GITHUB_TOKEN`): value only, when it is 8+ non-space chars and quoted or mixes letters and digits.
 - Maven `settings.xml` `<password>`/`<passphrase>` literals (6+ chars; `${env.X}` and `{encrypted}` values stay) and `.npmrc` `:_authToken=` literals (16+ chars; `${NPM_TOKEN}` stays): value only.
 - `scheme://user:pass@host` logins; emails (except noreply and example addresses).
-- Paths: only the home prefix is masked: the real home, `/Users/<name>` and `/home/<name>` -> `~`. Every other path (project root, plugin roots, `/Volumes/<name>`, temp dirs, `/private/tmp/...`) stays as written, because it carries no account name. A Claude project slug of another user, `-Users-<name>-`, -> `-Users-USER-`. `--project-root DIR` is accepted and ignored.
+- Paths: only the home prefix is masked: the real home, `/Users/<name>` and `/home/<name>` -> `~`. Every other path (project root, plugin roots, `/Volumes/<name>`, temp dirs, `/private/tmp/...`) stays as written, because it carries no account name. A Claude project slug of another user, `-Users-<name>-`, -> `-Users-USER-`. `--project-root DIR` is accepted and ignored (installed janitor versions still pass it).
 - Username -> `USER`, hostname -> `HOST`, `--extra` terms -> `[REDACTED]`.
 
 ## Opt-in groups
