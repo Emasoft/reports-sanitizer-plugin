@@ -43,7 +43,7 @@ With `--stdin` the whole input is held in memory and sent to bun as one JSON lin
 
 A Windows home path in prose is read by the shield core, which takes a name with single inner spaces when a separator follows it directly: `C:\Users\bob and/or` becomes `%USERPROFILE%/or`, so the two words `bob and` are hidden as one name and the rest of the word stays visible.
 
-Windows home limits, all from the core rules: a name stops at the first character that is not a letter, digit, `_`, `.`, `@`, `$` or `-`, so in `C:\Users\Aa&Bb\x` the part after the `&` stays visible (the same holds for `! # % ~ ( ) { } ^`); a drive letter glued to a name character, a dot, a backslash or a slash that follows a name (`dir-C:\Users\bob`, `/foo/C:\Users\bob`) is not read as a drive and the path stays unchanged. A Unix home right after `}` or `)` (`${HOME}/Users/bob`) is not rewritten either.
+Windows home limits, all from the core rules: a name stops at the first character that is not a letter, digit, `_`, `.`, `@`, `$` or `-`, so in `C:\Users\Aa&Bb\x` the part after the `&` stays visible (the same holds for `! # % ~ ( ) { } ^`); a drive letter glued to a name character, a dot, a backslash or a slash that follows a name (`dir-C:\Users\bob`, `/foo/C:\Users\bob`) is not read as a drive and the path stays unchanged.
 
 ## License
 
