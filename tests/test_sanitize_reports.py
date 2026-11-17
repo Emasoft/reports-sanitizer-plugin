@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import getpass
 import os
-import socket
 import stat
 import subprocess
 import sys
@@ -15,7 +14,8 @@ import pytest
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
 HOME = os.path.expanduser("~")
 USER = getpass.getuser()
-HOST = socket.gethostname().removesuffix(".local")
+SYNTH_USER = "synthuser"  # passed with --user, so these tests never load the machine's real account name
+HOST = "synthhost"  # passed with --host, so these tests never load the machine's real host name
 
 # Fake secrets, assembled at runtime so no scanner flags this test file itself.
 FAKE_SECRETS = [
@@ -156,11 +156,11 @@ def test_f_home_prefix_only_in_mixed_paths(tmp_path: Path) -> None:
 
 def test_g_identity_and_extra(tmp_path: Path) -> None:
     """Rule g: username, hostname and extra terms are replaced as whole words."""
-    src = f"user {USER} host {HOST} codename Zanzibar99 and {USER}x stays\n"
-    out = sanitize(tmp_path, src, "--extra", "zanzibar99", env={"SANITIZE_REPORTS_EXTRA": "otherterm"})
-    assert f" {USER} " not in out
+    src = f"user {SYNTH_USER} host {HOST} codename Zanzibar99 and {SYNTH_USER}x stays\n"
+    out = sanitize(tmp_path, src, "--user", SYNTH_USER, "--host", HOST, "--extra", "zanzibar99", env={"SANITIZE_REPORTS_EXTRA": "otherterm"})
+    assert f" {SYNTH_USER} " not in out
     assert out.startswith("user USER host HOST codename [REDACTED] and ")
-    assert f"{USER}x stays" in out
+    assert f"{SYNTH_USER}x stays" in out
     out2 = sanitize(tmp_path, "an otherterm here\n", env={"SANITIZE_REPORTS_EXTRA": "otherterm,ab"})
     assert out2 == "an [REDACTED] here\n"
 

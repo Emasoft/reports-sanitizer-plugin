@@ -1,0 +1,100 @@
+"""Tests of --user and --host: the overrides replace the detected identity, so a run on a fixture never loads the machine's real names."""
+
+from __future__ import annotations
+
+import getpass
+import importlib.util
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+
+
+def load_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("sanitize_reports_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_overrides_return_exactly_the_given_names_and_run_no_detection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With both overrides given, identity_terms returns only those names, and getuser, gethostname and subprocess.run are never called."""
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("identity detection ran although both overrides were given")
+
+    mod = load_module()
+    monkeypatch.delenv("SANITIZE_REPORTS_EXTRA", raising=False)
+    monkeypatch.setattr(getpass, "getuser", forbidden)
+    monkeypatch.setattr(socket, "gethostname", forbidden)
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    users, hosts, extra = mod.identity_terms([], ["synthuser", "other-synth-user"], ["synthhost", "ab"])
+    assert users == ["other-synth-user", "synthuser"]
+    assert hosts == ["synthhost"]
+    assert extra == []
+
+
+def test_stdin_run_labels_the_synthetic_user_and_host() -> None:
+    """One real --stdin run with --user synthuser --host synthhost turns 'synthuser at synthhost' into 'USER at HOST'."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop("SANITIZE_REPORTS_EXTRA", None)
+    res = subprocess.run(
+        [sys.executable, str(SCRIPT), "--stdin", "--user", "synthuser", "--host", "synthhost"],
+        input=b"synthuser at synthhost",
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == b"USER at HOST"
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "reason"),
+    [
+        ("--user", "zz", "a name must have at least 3 characters"),
+        ("--user", "root", "that name is reserved and is never redacted"),
+        ("--host", "zz", "a name must have at least 3 characters"),
+        ("--host", "Localhost", "that name is reserved and is never redacted"),
+        ("--user", "  zz  ", "a name must have at least 3 characters"),
+    ],
+)
+def test_a_name_the_tool_would_drop_is_bad_usage_and_is_never_echoed(flag: str, value: str, reason: str) -> None:
+    """A --user or --host value under 3 characters or reserved exits 2 with an empty stdout and the exact error line, which omits the value."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop("SANITIZE_REPORTS_EXTRA", None)
+    res = subprocess.run(
+        [sys.executable, str(SCRIPT), "--stdin", flag, value],
+        input=b"some text",
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert res.returncode == 2, res.stderr
+    assert res.stdout == b""
+    assert res.stderr.decode().splitlines()[-1] == f"sanitize-reports: error: {flag}: {reason}"
+
+
+def test_padded_valid_names_run_with_the_stripped_values() -> None:
+    """A --user and a --host padded with spaces still exit 0 and redact the stripped names as USER and HOST."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop("SANITIZE_REPORTS_EXTRA", None)
+    res = subprocess.run(
+        [sys.executable, str(SCRIPT), "--stdin", "--user", "  synthuser  ", "--host", " synthhost "],
+        input=b"synthuser at synthhost",
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == b"USER at HOST"

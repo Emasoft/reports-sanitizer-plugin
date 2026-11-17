@@ -128,22 +128,27 @@ def git_toplevel(directory: str) -> str | None:
     return out.stdout.strip() or None if out.returncode == 0 else None
 
 
-def identity_terms(extra: list[str]) -> tuple[list[str], list[str], list[str]]:
-    users: set[str] = set()
-    hosts: set[str] = set()
-    for u in (getpass.getuser(), os.path.basename(os.path.expanduser("~"))):
-        users.add(u)
-    names = [socket.gethostname()]
-    if sys.platform == "darwin":
-        for key in ("LocalHostName", "ComputerName"):
-            try:
-                res = subprocess.run(["scutil", "--get", key], capture_output=True, text=True, timeout=5, check=False)
-            except (FileNotFoundError, subprocess.TimeoutExpired):
-                continue
-            if res.returncode == 0 and res.stdout.strip():
-                names.append(res.stdout.strip())
-    for n in names:
-        hosts.add(n.removesuffix(".local"))
+def identity_terms(extra: list[str], users_override: list[str], hosts_override: list[str]) -> tuple[list[str], list[str], list[str]]:
+    # WHY the overrides REPLACE the detected identity and do not add to it: a fixture or parity run must not load the machine's real
+    # account and host names at all (not even to redact them: they would sit in the process and in any report it prints), and a flag
+    # that only added terms could never give that guarantee. An empty list means "detect", exactly as before.
+    users: set[str] = set(users_override)
+    hosts: set[str] = set(hosts_override)
+    if not users_override:
+        for u in (getpass.getuser(), os.path.basename(os.path.expanduser("~"))):
+            users.add(u)
+    if not hosts_override:
+        names = [socket.gethostname()]
+        if sys.platform == "darwin":
+            for key in ("LocalHostName", "ComputerName"):
+                try:
+                    res = subprocess.run(["scutil", "--get", key], capture_output=True, text=True, timeout=5, check=False)
+                except (FileNotFoundError, subprocess.TimeoutExpired):
+                    continue
+                if res.returncode == 0 and res.stdout.strip():
+                    names.append(res.stdout.strip())
+        for n in names:
+            hosts.add(n.removesuffix(".local"))
     ex = list(extra)
     ex += [t for t in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(",")]
 
@@ -494,6 +499,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
     ap.add_argument(
+        "--user",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="account name to redact as USER, repeatable; REPLACES the detected account and home-folder names (it does not add to them)",
+    )
+    ap.add_argument(
+        "--host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="host name to redact as HOST, repeatable; REPLACES the detected host names, with no gethostname or scutil call (it does not add to them)",
+    )
+    ap.add_argument(
         "--group",
         action="append",
         default=[],
@@ -505,6 +524,18 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
     groups = tuple(g for g in GROUPS if g in args.group)
+
+    # WHY an explicit --user/--host value the tool would not redact is a usage error and not silently dropped: identity_terms filters
+    # names under 3 characters and the reserved NOISY_NAMES, so such a value would vanish and the run would exit 0 as if it had
+    # redacted it (fail fast). The message names the flag and the reason, never the value: it may be a real account name.
+    for flag, values in (("--user", args.user), ("--host", args.host)):
+        for i, raw in enumerate(values):
+            v = raw.strip()
+            if len(v) < 3:
+                ap.error(f"{flag}: a name must have at least 3 characters")
+            if v.lower() in NOISY_NAMES:
+                ap.error(f"{flag}: that name is reserved and is never redacted")
+            values[i] = v
 
     if args.stdin and args.paths:
         ap.error("--stdin reads standard input and takes no PATH")
@@ -529,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
         print("sanitize-reports: bun is required (the secret shield core runs in bun): https://bun.sh", file=sys.stderr)
         return 4
 
-    terms = identity_terms(args.extra)
+    terms = identity_terms(args.extra, args.user, args.host)
     if args.stdin:
         return run_stdin(args, mode, groups, terms, bun)
     rules = build_rules(terms, groups)
