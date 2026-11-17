@@ -128,6 +128,17 @@ def git_toplevel(directory: str) -> str | None:
     return out.stdout.strip() or None if out.returncode == 0 else None
 
 
+def term_problem(t: str) -> str | None:
+    # WHY one predicate: the 3-character floor and NOISY_NAMES decide what identity_terms silently drops, and main() must reject
+    # exactly the same values up front (fail fast: a term the tool would not redact must not vanish and let the run exit 0). Two
+    # copies of the rule could drift apart; this is the only place it lives. The reason never contains the value: it may be a real name.
+    if len(t) < 3:
+        return "a name must have at least 3 characters"
+    if t.lower() in NOISY_NAMES:
+        return "that name is reserved and is never redacted"
+    return None
+
+
 def identity_terms(extra: list[str], users_override: list[str], hosts_override: list[str]) -> tuple[list[str], list[str], list[str]]:
     # WHY the overrides REPLACE the detected identity and do not add to it: a fixture or parity run must not load the machine's real
     # account and host names at all (not even to redact them: they would sit in the process and in any report it prints), and a flag
@@ -153,8 +164,7 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
     ex += [t for t in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(",")]
 
     def ok(t: str) -> bool:
-        t = t.strip()
-        return len(t) >= 3 and t.lower() not in NOISY_NAMES
+        return term_problem(t.strip()) is None
 
     return (
         sorted({t for t in users if ok(t)}, key=len, reverse=True),
@@ -525,17 +535,21 @@ def main(argv: list[str] | None = None) -> int:
     mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
     groups = tuple(g for g in GROUPS if g in args.group)
 
-    # WHY an explicit --user/--host value the tool would not redact is a usage error and not silently dropped: identity_terms filters
-    # names under 3 characters and the reserved NOISY_NAMES, so such a value would vanish and the run would exit 0 as if it had
-    # redacted it (fail fast). The message names the flag and the reason, never the value: it may be a real account name.
-    for flag, values in (("--user", args.user), ("--host", args.host)):
+    # WHY an explicit --user/--host/--extra value (or a non-empty SANITIZE_REPORTS_EXTRA entry) the tool would not redact is a usage
+    # error and not silently dropped: identity_terms filters what term_problem rejects, so such a value would vanish and the run would
+    # exit 0 as if it had redacted it (fail fast). The message names the flag and the reason, never the value: it may be a real name.
+    # Empty SANITIZE_REPORTS_EXTRA entries (a trailing or doubled comma) are not terms and stay skipped.
+    for flag, values in (("--user", args.user), ("--host", args.host), ("--extra", args.extra)):
         for i, raw in enumerate(values):
             v = raw.strip()
-            if len(v) < 3:
-                ap.error(f"{flag}: a name must have at least 3 characters")
-            if v.lower() in NOISY_NAMES:
-                ap.error(f"{flag}: that name is reserved and is never redacted")
+            problem = term_problem(v)
+            if problem:
+                ap.error(f"{flag}: {problem}")
             values[i] = v
+    for entry in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(","):
+        problem = term_problem(entry.strip()) if entry.strip() else None
+        if problem:
+            ap.error(f"SANITIZE_REPORTS_EXTRA: {problem}")
 
     if args.stdin and args.paths:
         ap.error("--stdin reads standard input and takes no PATH")

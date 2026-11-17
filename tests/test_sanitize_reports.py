@@ -161,7 +161,7 @@ def test_g_identity_and_extra(tmp_path: Path) -> None:
     assert f" {SYNTH_USER} " not in out
     assert out.startswith("user USER host HOST codename [REDACTED] and ")
     assert f"{SYNTH_USER}x stays" in out
-    out2 = sanitize(tmp_path, "an otherterm here\n", env={"SANITIZE_REPORTS_EXTRA": "otherterm,ab"})
+    out2 = sanitize(tmp_path, "an otherterm here\n", env={"SANITIZE_REPORTS_EXTRA": "otherterm,,"})
     assert out2 == "an [REDACTED] here\n"
 
 

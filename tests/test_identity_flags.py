@@ -65,10 +65,14 @@ def test_stdin_run_labels_the_synthetic_user_and_host() -> None:
         ("--host", "zz", "a name must have at least 3 characters"),
         ("--host", "Localhost", "that name is reserved and is never redacted"),
         ("--user", "  zz  ", "a name must have at least 3 characters"),
+        ("--extra", "zz", "a name must have at least 3 characters"),
+        ("--extra", "User", "that name is reserved and is never redacted"),
+        ("--extra", "", "a name must have at least 3 characters"),
+        ("--extra", "  ", "a name must have at least 3 characters"),
     ],
 )
 def test_a_name_the_tool_would_drop_is_bad_usage_and_is_never_echoed(flag: str, value: str, reason: str) -> None:
-    """A --user or --host value under 3 characters or reserved exits 2 with an empty stdout and the exact error line, which omits the value."""
+    """A --user, --host or --extra value under 3 characters or reserved exits 2 with an empty stdout and the exact error line, which omits the value."""
     env = dict(os.environ)
     env.pop("CLAUDE_PROJECT_DIR", None)
     env.pop("SANITIZE_REPORTS_EXTRA", None)
@@ -82,6 +86,40 @@ def test_a_name_the_tool_would_drop_is_bad_usage_and_is_never_echoed(flag: str, 
     assert res.returncode == 2, res.stderr
     assert res.stdout == b""
     assert res.stderr.decode().splitlines()[-1] == f"sanitize-reports: error: {flag}: {reason}"
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("ab", "a name must have at least 3 characters"),
+        ("otherterm,root", "that name is reserved and is never redacted"),
+    ],
+)
+def test_a_bad_extra_env_entry_is_bad_usage_and_is_never_echoed(value: str, reason: str) -> None:
+    """A non-empty SANITIZE_REPORTS_EXTRA entry under 3 characters or reserved exits 2 with an empty stdout and an error line naming the variable, not the value."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env["SANITIZE_REPORTS_EXTRA"] = value
+    res = subprocess.run(
+        [sys.executable, str(SCRIPT), "--stdin"],
+        input=b"some text",
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert res.returncode == 2, res.stderr
+    assert res.stdout == b""
+    assert res.stderr.decode().splitlines()[-1] == f"sanitize-reports: error: SANITIZE_REPORTS_EXTRA: {reason}"
+
+
+def test_blank_and_empty_extra_env_entries_are_skipped() -> None:
+    """SANITIZE_REPORTS_EXTRA "otherterm, ,," (a blank and an empty entry) exits 0 and still redacts the one real term."""
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env["SANITIZE_REPORTS_EXTRA"] = "otherterm, ,,"
+    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=b"an otherterm here", capture_output=True, env=env, check=False)
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == b"an [REDACTED] here"
 
 
 def test_padded_valid_names_run_with_the_stripped_values() -> None:
