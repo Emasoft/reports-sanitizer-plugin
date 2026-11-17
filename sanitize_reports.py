@@ -190,15 +190,14 @@ class Rules(NamedTuple):
     pre: list[Rule]
     homes: list[str]
     post: list[Rule]
-    cards: bool  # True when the pii group is on: the first shield call then uses the bridge op "cards" (redact, then the core payment-card pass)
 
-GROUPS = ("pii", "ssh-login")
-# Opt-in groups (--group NAME), off by default. ssh-login runs as a Python rule after the shield and before the rules above; its marker
+GROUPS = ("ssh-login",)
+# Opt-in groups (--group NAME), off by default; ssh-login is the only one. It runs as a Python rule after the shield and before the rules above; its marker
 # ([REDACTED]@) is never re-matched by those rules: cred_repl and email_repl skip it (tests/test_groups.py pins it).
-# pii has no Python rule: payment card numbers are hidden by the shared core rule (core/cards.ts), reached through the shield bridge op "cards"
-# (Rules.cards, set when "pii" is in the groups). WHY one rule: two copies of the card rule would drift apart; the shared one hides LESS
-# than before by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible
-# (core/KNOWN-MISSES.md lists the misses).
+# WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (core/cards.ts), reached through the shield bridge op "cards"
+# (Shield.redact always sends that op). One rule on one code path: two copies of the card rule would drift apart. The shared rule hides LESS than the former Python
+# rule by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible (core/KNOWN-MISSES.md lists the misses).
+# --group pii is rejected by the argparse choices (exit 2), like the retired windows-home group (tests/test_groups.py pins both).
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
 SSH_USER = re.compile(r"(?<![\w.-])([^\s@:/\"\x27<>\[\]]+)@(?=[A-Za-z0-9\[])")
@@ -239,7 +238,7 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     ):
         if rx is not None:
             post.append((kind, rx, label))
-    return Rules(pre, homes, post, "pii" in groups)
+    return Rules(pre, homes, post)
 
 
 def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
@@ -325,9 +324,9 @@ class Shield:
             )
         return self._proc
 
-    def redact(self, text: str, cards: bool = False) -> tuple[str, dict[str, int]]:
-        """The shield core redact(); with cards=True the bridge op "cards" also runs the core payment-card pass on its output."""
-        return self._request({"op": "cards", "t": text} if cards else {"t": text})
+    def redact(self, text: str) -> tuple[str, dict[str, int]]:
+        """The shield core redact() followed by the core payment-card pass: the bridge op "cards", which every run uses."""
+        return self._request({"op": "cards", "t": text})
 
     def home(self, text: str, homes: list[str]) -> tuple[str, dict[str, int]]:
         """The shield core redactHome: home paths of the given home literals (and every Users or home path) become ~ or %USERPROFILE%."""
@@ -381,9 +380,9 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
         originals.append(m.group(0))
         return f"[JANITOR-REDACTED:rs{nonce}x{len(originals) - 1}]"
 
-    # WHY rules.cards is passed explicitly: the card pass runs inside the same bridge request as redact() (op "cards"), so it needs no second round trip.
+    # WHY the shield call always uses the bridge op "cards" (TRDD-L1I0FP5T): the card rule is on for every run (the --group pii opt-in is retired), and the card pass runs inside the same bridge request as redact(), so it needs no second round trip and no flag.
     # A sentinel [JANITOR-REDACTED:rs<nonce>x<i>] cannot give a card hit: the nonce is hex and every digit in it, and in <i>, follows a letter or a digit, and the card start is refused after one.
-    shielded, hits = shield.redact(PROTECT.sub(protect, text), rules.cards)
+    shielded, hits = shield.redact(PROTECT.sub(protect, text))
     kinds: list[str] = []
 
     def park(m: re.Match[str]) -> str:
@@ -499,9 +498,9 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         choices=GROUPS,
-        help="enable an opt-in redaction group, repeatable, off by default: pii = payment card numbers by the shared shield core rule; it hides LESS than "
-        "before by design: a bare 17 to 19 digit run with no card word before it, or a non-standard grouping, stays visible (core/KNOWN-MISSES.md lists the misses); "
-        "ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays)",
+        help="enable an opt-in redaction group, repeatable, off by default: ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays); "
+        "payment card numbers are always hidden by the shared shield core rule, with no flag; it hides LESS than the former Python rule by design: a bare 17 to 19 digit run "
+        "with no card word before it, or a non-standard grouping, stays visible (core/KNOWN-MISSES.md lists the misses); --group pii is retired and exits 2",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
     args = ap.parse_args(argv)

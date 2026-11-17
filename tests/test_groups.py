@@ -1,4 +1,4 @@
-"""Tests of the opt-in --group redaction groups (pii, ssh-login) and of the always-on Windows home rewrite: real bun, real subprocess runs, no mocks."""
+"""Tests of the opt-in --group redaction group (ssh-login), of the always-on card rule and Windows home rewrite, and of the retired pii group: real bun, real subprocess runs, no mocks."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
-ALL_GROUPS = ["--group", "pii", "--group", "ssh-login"]
+ALL_GROUPS = ["--group", "ssh-login"]
 
 
 def luhn_valid(digits: str) -> bool:
@@ -106,9 +106,9 @@ def sanitize(tmp_path: Path, text: str, *flags: str) -> str:
     return f.read_text(encoding="utf-8")
 
 
-def test_a_pii_hides_every_card_form(tmp_path: Path) -> None:
-    """The pii group hides plain, space-grouped and dash-grouped card numbers of every known issuer and length."""
-    out = sanitize(tmp_path, CARD_TEXT, "--group", "pii")
+def test_a_every_card_form_is_hidden(tmp_path: Path) -> None:
+    """With no --group the card rule hides plain, space-grouped and dash-grouped card numbers of every known issuer and length."""
+    out = sanitize(tmp_path, CARD_TEXT)
     assert out == "card [REDACTED CARD] end\n" * len(CARDS)
     for c in CARDS:
         assert c not in out
@@ -125,15 +125,15 @@ def test_c_ssh_login_hides_the_user_part(tmp_path: Path) -> None:
 
 
 def test_d_every_group_is_off_by_default(tmp_path: Path) -> None:
-    """Without --group a scan finds only the Windows home (always on) in text full of card, Windows home and ssh login forms; the groups add the card and ssh-user hits."""
+    """Without --group a scan finds the card and Windows home hits (both always on) but no ssh-user hit in text full of card, Windows home and ssh login forms; --group ssh-login adds it."""
     f = tmp_path / "report.md"
     f.write_text(CARD_TEXT + f"open C:\\Users\\{USER}\\x.txt\n" + SSH_TEXT, encoding="utf-8")
     before = f.read_bytes()
     res = run("--scan", "--json", str(f))
     assert res.returncode == 3, res.stdout + res.stderr
-    assert json.loads(res.stdout)["files"][0]["kinds"] == {"path": 1}
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"card": len(CARDS), "path": 1}
     assert f.read_bytes() == before
-    # Control: the same file does produce the card and ssh-user findings once the groups are on.
+    # Control: the same file does produce the ssh-user finding once the group is on.
     res = run("--scan", "--json", *ALL_GROUPS, str(f))
     assert res.returncode == 3, res.stdout + res.stderr
     assert set(json.loads(res.stdout)["files"][0]["kinds"]) == {"card", "path", "ssh-user"}
@@ -243,15 +243,15 @@ def test_k_windows_home_takes_inner_spaces_only_before_a_separator(tmp_path: Pat
 IDENTITY = ["--user", USER, "--host", HOST]
 
 
-def test_m_a_second_pii_run_over_sanitized_text_has_no_card_hit(tmp_path: Path) -> None:
-    """After a write run with --group pii every card form is hidden (one card hit each); a second run over that text reports no card hit and changes nothing."""
+def test_m_a_second_run_over_sanitized_text_has_no_card_hit(tmp_path: Path) -> None:
+    """After a write run every card form is hidden (one card hit each); a second run over that text reports no card hit and changes nothing."""
     f = tmp_path / "report.md"
     f.write_text(CARD_TEXT, encoding="utf-8")
-    first = run("--json", *IDENTITY, "--group", "pii", str(f))
+    first = run("--json", *IDENTITY, str(f))
     assert first.returncode == 0, first.stderr
     assert json.loads(first.stdout)["files"][0]["kinds"] == {"card": len(CARDS)}
     sanitized = f.read_bytes()
-    second = run("--scan", "--json", *IDENTITY, "--group", "pii", str(f))
+    second = run("--scan", "--json", *IDENTITY, str(f))
     assert second.returncode == 0, second.stdout + second.stderr
     assert json.loads(second.stdout)["files"] == []
     assert f.read_bytes() == sanitized
@@ -263,31 +263,26 @@ def test_n_a_19_digit_number_needs_a_card_word_before_it(tmp_path: Path) -> None
     bare = f"ref {DISCOVER19} end\n"
     f = tmp_path / "report.md"
     f.write_text(bare, encoding="utf-8")
-    res = run("--scan", *IDENTITY, "--group", "pii", str(f))
+    res = run("--scan", *IDENTITY, str(f))
     assert res.returncode == 0, res.stdout + res.stderr
     assert f.read_text(encoding="utf-8") == bare
-    assert sanitize(tmp_path, f"card {DISCOVER19} end\n", *IDENTITY, "--group", "pii") == "card [REDACTED CARD] end\n"
+    assert sanitize(tmp_path, f"card {DISCOVER19} end\n", *IDENTITY) == "card [REDACTED CARD] end\n"
 
 
-def test_o_without_group_pii_no_card_is_hidden(tmp_path: Path) -> None:
-    """With no --group, and with only the ssh-login group, the file full of card forms (a card word before each) is left byte for byte as it was."""
-    f = tmp_path / "report.md"
-    f.write_text(CARD_TEXT, encoding="utf-8")
-    before = f.read_bytes()
+def test_o_with_no_group_every_card_is_hidden(tmp_path: Path) -> None:
+    """With no --group, and with only the ssh-login group, every card form in the file (a card word before each) is hidden: the card rule needs no flag."""
     for flags in ([], ["--group", "ssh-login"]):
-        res = run("--scan", *IDENTITY, *flags, str(f))
-        assert res.returncode == 0, res.stdout + res.stderr
-        assert f.read_bytes() == before
+        assert sanitize(tmp_path, CARD_TEXT, *IDENTITY, *flags) == "card [REDACTED CARD] end\n" * len(CARDS)
 
 
 def test_p_existing_markers_never_give_a_card_hit(tmp_path: Path) -> None:
-    """Markers already in a report (their sentinels carry a random hex nonce and a counter of up to three digits) are left alone by --group pii: no card hit, file unchanged."""
+    """Markers already in a report (their sentinels carry a random hex nonce and a counter of up to three digits) are left alone by the card rule: no card hit, file unchanged."""
     markers = ["[REDACTED CARD]", "[REDACTED]", "[JANITOR-REDACTED:stripe-key]"]
     text = "".join(f"card {markers[i % 3]} {i}\n" for i in range(120))
     f = tmp_path / "report.md"
     f.write_text(text, encoding="utf-8")
     for _ in range(5):  # the nonce is new on every run
-        res = run("--scan", *IDENTITY, "--group", "pii", str(f))
+        res = run("--scan", *IDENTITY, str(f))
         assert res.returncode == 0, res.stdout + res.stderr
     assert f.read_text(encoding="utf-8") == text
 
@@ -295,4 +290,15 @@ def test_p_existing_markers_never_give_a_card_hit(tmp_path: Path) -> None:
 def test_q_a_grouped_card_followed_by_an_expiry_group_is_hidden_alone(tmp_path: Path) -> None:
     """By design of the shared core rule one more group of 4 after a grouped card (an expiry written without a slash) does not stop the card being hidden; the extra group stays."""
     spaced = groups_of(VISA16, (4, 4, 4, 4), " ")
-    assert sanitize(tmp_path, f"card {spaced} 1234 end\n", *IDENTITY, "--group", "pii") == "card [REDACTED CARD] 1234 end\n"
+    assert sanitize(tmp_path, f"card {spaced} 1234 end\n", *IDENTITY) == "card [REDACTED CARD] 1234 end\n"
+
+
+def test_r_group_pii_is_retired(tmp_path: Path) -> None:
+    """The retired pii group is bad usage now (argparse choices): exit 2, nothing on stdout and the file untouched, because card numbers are always hidden."""
+    f = tmp_path / "report.md"
+    f.write_text(CARD_TEXT, encoding="utf-8")
+    before = f.read_bytes()
+    res = run("--group", "pii", str(f))
+    assert res.returncode == 2
+    assert res.stdout == ""
+    assert f.read_bytes() == before

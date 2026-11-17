@@ -117,12 +117,10 @@ def test_j_empty_stdin_gives_empty_stdout(tmp_path: Path) -> None:
     assert res.stdout == b""
 
 
-def test_k_group_pii_hides_a_card_number(tmp_path: Path) -> None:
-    """--group pii applies to stdin: a Luhn-valid Visa-prefix number in the 4-4-4-4 grouping (the shared core rule) is hidden, and stays without the group."""
+def test_k_a_card_number_is_hidden_with_no_flag(tmp_path: Path) -> None:
+    """Stdin hides a Luhn-valid Visa-prefix number in the 4-4-4-4 grouping (the shared core card rule) with no --group flag."""
     data = f"card {CARD} end\n".encode()
-    plain = run("--stdin", stdin=data, cwd=tmp_path)
-    assert plain.stdout == data
-    res = run("--stdin", "--group", "pii", stdin=data, cwd=tmp_path)
+    res = run("--stdin", stdin=data, cwd=tmp_path)
     assert res.returncode == 0, res.stderr
     assert res.stdout == b"card [REDACTED CARD] end\n"
     assert b"<stdin>: 1 replacements (card)" in res.stderr
