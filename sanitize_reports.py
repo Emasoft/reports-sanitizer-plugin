@@ -93,6 +93,7 @@ LEGACY_KINDS = {
     "xml-password": ("[REDACTED]", "cred"),
     "npmrc-auth-token": ("[REDACTED]", "cred"),
     "ssh-public-key": ("[REDACTED SSH KEY]", "ssh"),
+    "payment-card": ("[REDACTED CARD]", "card"),
     **dict.fromkeys(TOKEN_KINDS, TOKEN_LEGACY),
 }
 
@@ -189,48 +190,18 @@ class Rules(NamedTuple):
     pre: list[Rule]
     homes: list[str]
     post: list[Rule]
+    cards: bool  # True when the pii group is on: the first shield call then uses the bridge op "cards" (redact, then the core payment-card pass)
 
 GROUPS = ("pii", "ssh-login")
-# Opt-in groups (--group NAME), off by default. They run after the shield and before the Python rules above, so the markers they write
-# ([REDACTED CARD], [REDACTED]@) are never re-matched by those rules: cred_repl and email_repl skip them (tests/test_groups.py pins it).
-# A card is 13 to 19 ASCII digits with at most one space or dash between digits, not inside a longer digit or word run, Luhn-valid and
-# starting with a known issuer prefix of the right length (issuer_ok: Luhn alone passes 1 in 10 random runs, e.g. millisecond timestamps).
-CARD = re.compile(r"(?<![A-Za-z0-9_])(?<![0-9][ -])[0-9](?:[ -]?[0-9]){12,18}(?![A-Za-z0-9_])(?![ -][0-9])")
+# Opt-in groups (--group NAME), off by default. ssh-login runs as a Python rule after the shield and before the rules above; its marker
+# ([REDACTED]@) is never re-matched by those rules: cred_repl and email_repl skip it (tests/test_groups.py pins it).
+# pii has no Python rule: payment card numbers are hidden by the shared core rule (core/cards.ts), reached through the shield bridge op "cards"
+# (Rules.cards, set when "pii" is in the groups). WHY one rule: two copies of the card rule would drift apart; the shared one hides LESS
+# than before by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible
+# (core/KNOWN-MISSES.md lists the misses).
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
 SSH_USER = re.compile(r"(?<![\w.-])([^\s@:/\"\x27<>\[\]]+)@(?=[A-Za-z0-9\[])")
-
-def luhn_ok(digits: str) -> bool:
-    total = 0
-    for i, ch in enumerate(reversed(digits)):
-        d = int(ch)
-        if i % 2:
-            d = d * 2 - 9 if d > 4 else d * 2
-        total += d
-    return total % 10 == 0
-
-
-def issuer_ok(d: str) -> bool:
-    """A known card issuer prefix whose length matches. Luhn alone passes about 1 in 10 random digit runs, so a 13-digit
-    millisecond timestamp or an order number would be redacted as a card; the prefix and length check removes nearly all of them."""
-    n = len(d)
-    if d[0] == "4":  # Visa
-        return n in (13, 16, 19)
-    if 51 <= int(d[:2]) <= 55 or 2221 <= int(d[:4]) <= 2720:  # Mastercard
-        return n == 16
-    if d[:2] in ("34", "37"):  # American Express
-        return n == 15
-    if d[:4] == "6011" or 644 <= int(d[:3]) <= 649 or d[:2] == "65":  # Discover
-        return 16 <= n <= 19
-    if 3528 <= int(d[:4]) <= 3589:  # JCB
-        return 16 <= n <= 19
-    if 300 <= int(d[:3]) <= 305 or d[:2] in ("36", "38"):  # Diners Club
-        return 14 <= n <= 19
-    return False
-
-def card_repl(m: re.Match[str]) -> str:
-    digits = re.sub(r"[^0-9]", "", m.group(0))
-    return "[REDACTED CARD]" if issuer_ok(digits) and luhn_ok(digits) else m.group(0)
 
 def ssh_cmd_repl(m: re.Match[str]) -> str:
     # git is a service account, not an identity: git@github.com stays visible.
@@ -238,8 +209,6 @@ def ssh_cmd_repl(m: re.Match[str]) -> str:
 
 def group_rules(groups: tuple[str, ...]) -> list[Rule]:
     rules: list[Rule] = []
-    if "pii" in groups:
-        rules.append(("card", CARD, card_repl))
     if "ssh-login" in groups:
         rules.append(("ssh-user", SSH_CMD, ssh_cmd_repl))
     return rules
@@ -270,7 +239,7 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     ):
         if rx is not None:
             post.append((kind, rx, label))
-    return Rules(pre, homes, post)
+    return Rules(pre, homes, post, "pii" in groups)
 
 
 def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
@@ -356,8 +325,9 @@ class Shield:
             )
         return self._proc
 
-    def redact(self, text: str) -> tuple[str, dict[str, int]]:
-        return self._request({"t": text})
+    def redact(self, text: str, cards: bool = False) -> tuple[str, dict[str, int]]:
+        """The shield core redact(); with cards=True the bridge op "cards" also runs the core payment-card pass on its output."""
+        return self._request({"op": "cards", "t": text} if cards else {"t": text})
 
     def home(self, text: str, homes: list[str]) -> tuple[str, dict[str, int]]:
         """The shield core redactHome: home paths of the given home literals (and every Users or home path) become ~ or %USERPROFILE%."""
@@ -411,7 +381,9 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
         originals.append(m.group(0))
         return f"[JANITOR-REDACTED:rs{nonce}x{len(originals) - 1}]"
 
-    shielded, hits = shield.redact(PROTECT.sub(protect, text))
+    # WHY rules.cards is passed explicitly: the card pass runs inside the same bridge request as redact() (op "cards"), so it needs no second round trip.
+    # A sentinel [JANITOR-REDACTED:rs<nonce>x<i>] cannot give a card hit: the nonce is hex and every digit in it, and in <i>, follows a letter or a digit, and the card start is refused after one.
+    shielded, hits = shield.redact(PROTECT.sub(protect, text), rules.cards)
     kinds: list[str] = []
 
     def park(m: re.Match[str]) -> str:
@@ -527,7 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         choices=GROUPS,
-        help="enable an opt-in redaction group, repeatable, off by default: pii = payment card numbers (Luhn-checked), "
+        help="enable an opt-in redaction group, repeatable, off by default: pii = payment card numbers by the shared shield core rule; it hides LESS than "
+        "before by design: a bare 17 to 19 digit run with no card word before it, or a non-standard grouping, stays visible (core/KNOWN-MISSES.md lists the misses); "
         "ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays)",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")

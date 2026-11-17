@@ -31,9 +31,9 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 
 ## Opt-in groups
 
-Off by default (they hide forms that are ordinary text in many reports); enable with a repeatable `--group NAME`, also with `--scan`, `--dry-run` and `--json`. They run after the secret shield and before the rules above. `--json` names their kinds.
+Off by default (they hide forms that are ordinary text in many reports); enable with a repeatable `--group NAME`, also with `--scan`, `--dry-run` and `--json`. `pii` runs inside the secret shield call; `ssh-login` runs after it and before the rules above. `--json` names their kinds.
 
-- `pii` (kind `card`): payment card numbers -> `[REDACTED CARD]`. 13 to 19 digits with at most one space or dash between digits, not inside a longer digit or word run, passing the Luhn check AND starting with a known issuer prefix of the right length (Visa, Mastercard, American Express, Discover, JCB, Diners Club). Luhn alone passes about 1 in 10 random digit runs, so a millisecond timestamp would be hidden.
+- `pii` (kind `card`): payment card numbers -> `[REDACTED CARD]`, by the shared shield core rule (`core/cards.ts`). A bare run of 13 to 16 digits, or a run of 17 to 19 digits with a card word (card, credit, debit, visa, mastercard, amex) before it on the same line, or a standard grouping (4-4-4-4, 4-6-5, 4-6-4, 4-4-4-4-3, joined by one space or one dash), not inside a longer digit or word run, passing the Luhn check AND starting with a known issuer prefix of the right length (Visa, Mastercard, American Express, Discover, JCB, Diners Club). Luhn alone passes about 1 in 10 random digit runs, so a millisecond timestamp would be hidden. It hides LESS than the former Python rule by design: a bare 17 to 19 digit run with no card word, or a non-standard grouping, stays visible (`core/KNOWN-MISSES.md` lists the misses).
 - `ssh-login` (kind `ssh-user`): the user of `user@host` on a line (up to `;`, `|` or `&`) that holds the word `ssh`, `scp`, `sftp`, `rsync` or `mosh`, options between included, and in `ssh://` URLs -> `[REDACTED]@host`. The user `git` stays (a service account). One replacement is counted per command line.
 
 ## What it cannot see
