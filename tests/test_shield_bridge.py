@@ -190,3 +190,55 @@ def test_l_bridge_answers_last_line_without_newline() -> None:
     res = bridge(json.dumps({"t": "a b"}))
     assert res.returncode == 0
     assert json.loads(res.stdout) == {"t": "a b", "h": {}}
+
+
+def test_m_bridge_home_op_rewrites_home_paths() -> None:
+    """A request with op home rewrites Users, home and Windows paths and the home literals the caller names, and answers t and h with the home-path count."""
+    text = "a /Users/bob/x b /srv/acct/me/y c C:\\Users\\bob\\z d /opt/keep"
+    res = bridge(json.dumps({"op": "home", "t": text, "homes": ["/srv/acct/me"]}) + "\n")
+    assert res.returncode == 0
+    assert json.loads(res.stdout) == {"t": "a ~/x b ~/y c %USERPROFILE%\\z d /opt/keep", "h": {"home-path": 3}}
+
+
+def test_n_bridge_request_without_op_is_unchanged() -> None:
+    """A request with no op is still redact(): a home path in the text and a homes field in the request change nothing."""
+    res = bridge(json.dumps({"t": "see /Users/bob/x", "homes": ["/Users/bob"]}) + "\n")
+    assert res.returncode == 0
+    assert json.loads(res.stdout) == {"t": "see /Users/bob/x", "h": {}}
+
+
+@pytest.mark.parametrize(
+    "request_fields",
+    [
+        {"homes": "/Users/secretvalue123"},
+        {"homes": ["/Users/secretvalue123", 5]},
+        {"homes": [None]},
+        {"homes": {"a": "secretvalue123"}},
+        {"homes": None},
+        {},
+    ],
+    ids=["string", "mixed-list", "null-entry", "object", "null", "missing"],
+)
+def test_o_bridge_rejects_malformed_homes(request_fields: dict[str, object]) -> None:
+    """A home op whose homes is not an array of strings gets a fixed error and exit 2, and the message holds none of the input."""
+    res = bridge(json.dumps({"op": "home", "t": "x secretvalue123", **request_fields}) + "\n")
+    assert res.returncode == 2
+    assert json.loads(res.stdout) == {"error": "homes is not an array of strings"}
+    assert "secretvalue123" not in res.stdout + res.stderr
+
+
+def test_p_bridge_rejects_unknown_op() -> None:
+    """A request with an op other than home gets a fixed error and exit 2, and the message does not echo the op or the text."""
+    res = bridge(json.dumps({"op": "secretvalue123", "t": "secretvalue456"}) + "\n")
+    assert res.returncode == 2
+    assert json.loads(res.stdout) == {"error": "unknown op"}
+    assert "secretvalue" not in res.stdout + res.stderr
+
+
+def test_q_shield_marker_survives_next_to_a_home_path(tmp_path: Path) -> None:
+    """A shield marker on the same line as a home path (before, after, or glued behind it) comes out as its own label while the path still becomes ~."""
+    f = tmp_path / "report.md"
+    f.write_text(f"{GITHUB} /Users/someone/a\n/Users/someone/a {GITHUB}\n/home/other/{GITHUB}\n/Users/x/[REDACTED TOKEN]\n", encoding="utf-8")
+    res = run(str(f))
+    assert res.returncode == 0, res.stderr
+    assert f.read_text(encoding="utf-8") == "[REDACTED TOKEN] ~/a\n~/a [REDACTED TOKEN]\n~/[REDACTED TOKEN]\n~/[REDACTED TOKEN]\n"

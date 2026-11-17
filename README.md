@@ -25,7 +25,7 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 - Credential assignments (`password`, `secret`, `token`, `api_key`, `cookie`, ... also with a prefix such as `GITHUB_TOKEN`): value only, when it is 8+ non-space chars and quoted or mixes letters and digits.
 - Maven `settings.xml` `<password>`/`<passphrase>` literals (6+ chars; `${env.X}` and `{encrypted}` values stay) and `.npmrc` `:_authToken=` literals (16+ chars; `${NPM_TOKEN}` stays): value only.
 - `scheme://user:pass@host` logins; emails (except noreply and example addresses).
-- Paths: only the home prefix is masked: the real home, `/Users/<name>` and `/home/<name>` -> `~`. Every other path (project root, plugin roots, `/Volumes/<name>`, temp dirs, `/private/tmp/...`) stays as written, because it carries no account name. A Claude project slug of another user, `-Users-<name>-`, -> `-Users-USER-`.
+- Paths: only the home prefix is masked, by the shield core home rewrite: the real home, `/Users/<name>`, `/home/<name>`, Git Bash `/c/Users/<name>` and WSL `/mnt/c/Users/<name>` -> `~`; a Windows home `C:\Users\<name>` (any drive letter, any letter case of `Users`, separators `\`, `\\` or `/`, names with `@` or `$`) -> `%USERPROFILE%`, with the separator after the name kept. A Windows name may hold single inner spaces (`C:\Users\John Smith\x` -> `%USERPROFILE%\x`) when a separator follows it; without one it stops at the first space. `Public`, `Default`, `Default User` and `All Users` stay (under `/Users` and `/home` too), and so does `/Users/Shared`. Every other path (project root, plugin roots, `/Volumes/<name>`, temp dirs, `/private/tmp/...`) stays as written, because it carries no account name. A Claude project slug of another user, `-Users-<name>-` (or `-home-<name>-` after a slash), -> `-Users-USER-` (`-home-USER-`).
 - Username -> `USER`, hostname -> `HOST`, `--extra` terms -> `[REDACTED]`.
 
 ## Opt-in groups
@@ -33,7 +33,6 @@ Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-re
 Off by default (they hide forms that are ordinary text in many reports); enable with a repeatable `--group NAME`, also with `--scan`, `--dry-run` and `--json`. They run after the secret shield and before the rules above. `--json` names their kinds.
 
 - `pii` (kind `card`): payment card numbers -> `[REDACTED CARD]`. 13 to 19 digits with at most one space or dash between digits, not inside a longer digit or word run, passing the Luhn check AND starting with a known issuer prefix of the right length (Visa, Mastercard, American Express, Discover, JCB, Diners Club). Luhn alone passes about 1 in 10 random digit runs, so a millisecond timestamp would be hidden.
-- `windows-home` (kind `home`): `C:\Users\name`, `c:/users/name` and the JSON-escaped `C:\\Users\\name` (any drive letter) -> `~`, as the Unix `/Users/name` rule does; a name may hold single inner spaces (`C:\Users\John Smith\x` -> `~\x`) when a path separator follows it, and without one it stops at the first space; `Public`, `Default`, `Default User` and `All Users` stay for this group. Exception: the always-on Unix `/Users/<name>` rule is not drive-aware and still rewrites the forward-slash form `c:/Users/Default/x` to `c:~/x`; the backslash forms stay untouched.
 - `ssh-login` (kind `ssh-user`): the user of `user@host` on a line (up to `;`, `|` or `&`) that holds the word `ssh`, `scp`, `sftp`, `rsync` or `mosh`, options between included, and in `ssh://` URLs -> `[REDACTED]@host`. The user `git` stays (a service account). One replacement is counted per command line.
 
 ## What it cannot see
@@ -42,7 +41,9 @@ It matches shapes, not meaning. It cannot know system state (a hostname or accou
 
 With `--stdin` the whole input is held in memory and sent to bun as one JSON line: there is no size cap, so a very large stream costs memory in proportion.
 
-The `windows-home` group reads a word followed by `/` in prose as a path segment: `C:\Users\bob and/or` hides `bob and`.
+A Windows home path in prose is read by the shield core, which takes a name with single inner spaces when a separator follows it directly: `C:\Users\bob and/or` becomes `%USERPROFILE%/or`, so the two words `bob and` are hidden as one name and the rest of the word stays visible.
+
+Windows home limits, all from the core rules: a name stops at the first character that is not a letter, digit, `_`, `.`, `@`, `$` or `-`, so in `C:\Users\Aa&Bb\x` the part after the `&` stays visible (the same holds for `! # % ~ ( ) { } ^`); a drive letter glued to a name character, a dot, a backslash or a slash that follows a name (`dir-C:\Users\bob`, `/foo/C:\Users\bob`) is not read as a drive and the path stays unchanged. A Unix home right after `}` or `)` (`${HOME}/Users/bob`) is not rewritten either.
 
 ## License
 

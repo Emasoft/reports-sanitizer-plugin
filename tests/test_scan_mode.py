@@ -178,3 +178,26 @@ def test_h_no_value_is_ever_printed(tmp_path: Path, flags: list[str]) -> None:
     for value in (*VALUES, PYTHON_ONLY.split("@")[0]):
         assert value not in res.stdout
         assert value not in res.stderr
+
+
+def test_i_sanitized_home_shapes_scan_clean(tmp_path: Path) -> None:
+    """After a write run over a Claude slug, a Windows home, Git Bash and WSL homes, /home, /Users and the caller home literal, --scan exits 0 with 0 replacements (the janitor pre-commit relies on it)."""
+    name = "zelda" + "quill"  # a user name no real account here carries
+    home = os.path.expanduser("~")
+    f = tmp_path / "report.md"
+    f.write_text(
+        f"slug /x/.claude/projects/-Users-{name}-proj/memory\n"
+        f"win C:\\Users\\{name}\\x and json C:\\\\Users\\\\{name}\\\\y\n"
+        f"bash /c/Users/{name}/a and wsl /mnt/c/Users/{name}/b\n"
+        f"unix /home/{name}/c and /Users/{name}/d\n"
+        f"literal {home}/e\n",
+        encoding="utf-8",
+    )
+    first = run(str(f))
+    assert first.returncode == 0, first.stderr
+    out = f.read_text(encoding="utf-8")
+    assert name not in out
+    assert home not in out
+    scan = run("--scan", "--json", str(f))
+    assert scan.returncode == 0, scan.stdout + scan.stderr
+    assert json.loads(scan.stdout)["summary"] == {"changed": 0, "replacements": 0, "skipped": 0, "errors": 0}

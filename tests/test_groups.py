@@ -1,4 +1,4 @@
-"""Tests of the opt-in --group redaction groups (pii, windows-home, ssh-login): real bun, real subprocess runs, no mocks."""
+"""Tests of the opt-in --group redaction groups (pii, ssh-login) and of the always-on Windows home rewrite: real bun, real subprocess runs, no mocks."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
-ALL_GROUPS = ["--group", "pii", "--group", "windows-home", "--group", "ssh-login"]
+ALL_GROUPS = ["--group", "pii", "--group", "ssh-login"]
 
 
 def luhn_valid(digits: str) -> bool:
@@ -78,7 +78,7 @@ WIN_TEXT = (
     f"open d:/users/{USER}/work/y.txt now\n"
     f'json "C:\\\\Users\\\\{USER}\\\\z.txt" end\n'
 )
-WIN_WANT = "open ~\\Documents\\x.txt now\nopen ~/work/y.txt now\njson \"~\\\\z.txt\" end\n"
+WIN_WANT = "open %USERPROFILE%\\Documents\\x.txt now\nopen %USERPROFILE%/work/y.txt now\njson \"%USERPROFILE%\\\\z.txt\" end\n"
 SSH_TEXT = (
     f"ssh {USER}@{HOST}\n"
     f"ssh -i key.pem -p 22 {USER}@{HOST} uptime\n"
@@ -114,9 +114,9 @@ def test_a_pii_hides_every_card_form(tmp_path: Path) -> None:
         assert c not in out
 
 
-def test_b_windows_home_hides_the_user_name(tmp_path: Path) -> None:
-    """The windows-home group replaces a Windows home path (backslash, forward slash, JSON-escaped, any drive, any case) with ~."""
-    assert sanitize(tmp_path, WIN_TEXT, "--group", "windows-home") == WIN_WANT
+def test_b_windows_home_is_always_hidden_as_userprofile(tmp_path: Path) -> None:
+    """With no --group a Windows home path (backslash, forward slash, JSON-escaped, any drive, any case) has its prefix replaced by %USERPROFILE%."""
+    assert sanitize(tmp_path, WIN_TEXT) == WIN_WANT
 
 
 def test_c_ssh_login_hides_the_user_part(tmp_path: Path) -> None:
@@ -125,15 +125,18 @@ def test_c_ssh_login_hides_the_user_part(tmp_path: Path) -> None:
 
 
 def test_d_every_group_is_off_by_default(tmp_path: Path) -> None:
-    """Without --group a scan finds nothing in text full of card, Windows home and ssh login forms."""
+    """Without --group a scan finds only the Windows home (always on) in text full of card, Windows home and ssh login forms; the groups add the card and ssh-user hits."""
     f = tmp_path / "report.md"
     f.write_text(CARD_TEXT + f"open C:\\Users\\{USER}\\x.txt\n" + SSH_TEXT, encoding="utf-8")
     before = f.read_bytes()
-    res = run("--scan", str(f))
-    assert res.returncode == 0, res.stdout + res.stderr
+    res = run("--scan", "--json", str(f))
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"path": 1}
     assert f.read_bytes() == before
-    # Control: the same file does produce findings once the groups are on.
-    assert run("--scan", *ALL_GROUPS, str(f)).returncode == 3
+    # Control: the same file does produce the card and ssh-user findings once the groups are on.
+    res = run("--scan", "--json", *ALL_GROUPS, str(f))
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert set(json.loads(res.stdout)["files"][0]["kinds"]) == {"card", "path", "ssh-user"}
 
 
 def test_e_look_alikes_stay_visible(tmp_path: Path) -> None:
@@ -186,14 +189,14 @@ def test_g_later_rules_do_not_rewrite_the_new_markers(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("mode", [[], ["--dry-run"], ["--scan"]], ids=["write", "dry-run", "scan"])
 def test_h_json_kinds_include_the_new_kinds(tmp_path: Path, mode: list[str]) -> None:
-    """--group works with every mode and with --json, whose kinds name card, home and ssh-user; only write mode changes the file."""
+    """--group works with every mode and with --json, whose kinds name card, path and ssh-user; only write mode changes the file."""
     f = tmp_path / "report.md"
     f.write_text(f"card {VISA16}\nopen C:\\Users\\{USER}\\x\nssh {USER}@{HOST}\n", encoding="utf-8")
     before = f.read_bytes()
     res = run(*mode, "--json", *ALL_GROUPS, str(f))
     assert res.returncode == (3 if mode == ["--scan"] else 0), res.stderr
     doc = json.loads(res.stdout)
-    assert doc["files"][0]["kinds"] == {"card": 1, "home": 1, "ssh-user": 1}
+    assert doc["files"][0]["kinds"] == {"card": 1, "path": 1, "ssh-user": 1}
     assert doc["summary"]["replacements"] == 3
     assert (f.read_bytes() != before) == (mode == [])
     for value in (VISA16, USER):
@@ -209,13 +212,22 @@ def test_i_unknown_group_is_bad_usage(tmp_path: Path) -> None:
     assert res.stdout == ""
 
 
-def test_j_groups_leave_git_email_and_forward_slash_system_profile_to_the_default_rules(tmp_path: Path) -> None:
-    """git@github.com and c:/Users/Default/x are changed only by the always-on email and path rules; the groups add no ssh-user or home hit for them. Pins current behaviour (the always-on path rule yields c:~/x): update the expected kinds if that rule becomes drive-aware."""
+def test_l_windows_home_group_no_longer_exists(tmp_path: Path) -> None:
+    """The retired windows-home group is bad usage now (argparse choices): exit 2 and nothing on stdout, because Windows homes are always rewritten."""
+    f = tmp_path / "report.md"
+    f.write_text("x\n", encoding="utf-8")
+    res = run("--group", "windows-home", str(f))
+    assert res.returncode == 2
+    assert res.stdout == ""
+
+
+def test_j_ssh_login_leaves_git_email_to_the_default_rule_and_a_system_profile_stays(tmp_path: Path) -> None:
+    """git@github.com is changed only by the always-on email rule (the ssh-login group adds no ssh-user hit), and c:/Users/Default/x stays whole: Default is a system profile, not a person."""
     f = tmp_path / "report.md"
     f.write_text("clone git@github.com:acme/repo.git\nc:/Users/Default/x\n", encoding="utf-8")
-    res = run("--scan", "--json", "--group", "windows-home", "--group", "ssh-login", str(f))
+    res = run("--scan", "--json", "--group", "ssh-login", str(f))
     assert res.returncode == 3, res.stderr
-    assert json.loads(res.stdout)["files"][0]["kinds"] == {"email": 1, "path": 1}
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"email": 1}
 
 
 def test_k_windows_home_takes_inner_spaces_only_before_a_separator(tmp_path: Path) -> None:
@@ -223,5 +235,5 @@ def test_k_windows_home_takes_inner_spaces_only_before_a_separator(tmp_path: Pat
     full = "John" + " " + "Smith"
     profile = "Default" + " " + "User"
     text = f"C:\\Users\\{full}\\x\nC:\\Users\\{profile}\\x\nC:\\Users\\bob is here\n"
-    want = "~\\x\nC:\\Users\\" + profile + "\\x\n~ is here\n"
-    assert sanitize(tmp_path, text, "--group", "windows-home") == want
+    want = "%USERPROFILE%\\x\nC:\\Users\\" + profile + "\\x\n%USERPROFILE% is here\n"
+    assert sanitize(tmp_path, text) == want

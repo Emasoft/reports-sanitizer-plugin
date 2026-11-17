@@ -1,11 +1,11 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "hooks/secret-shield",
-  "commit": "e05a7f19759145a5885266f62e75c086450bf2ba",
+  "commit": "4516b88d4d225f0fc160a2e40a2d353a73127439",
   "files": {
     "KNOWN-MISSES.md": "eb5cb43b4cbcba09293da025e2c0da02d26eb8f2ba8d35659cb9127147e87b5a",
-    "home.ts": "edcd2b4a9a5888f3cbe9f963201d3dba3a9d8a250f6eefb8a985697c41bcbd62",
-    "tests/home.test.ts": "639c3cd75adc9a061d75683b258a0403e5ca67ad62fd9b5a1f7216e3f8171619",
+    "home.ts": "7a5de6e0c42a7e05700a847188571e9f8e7ae56772feecbfe56dfff9f761e4e9",
+    "tests/home.test.ts": "ab1b63767b9fe7bd8e904971503a0d59ea95a8e601d56095efac59a112627999",
     "LICENSE": "e0c3e47d1089ea209e135856ead263ecfe3d10a5187bd9db34194722c3038ade",
     "NOTICE": "52c66884131efff7a55a69feed6344fef4f94a4c7eb695994afbb0066c6c6fcd",
     "patterns.ts": "062a51270afb9b3363bfc272aa1bfddefe3ad8f7036400980ebafa5af5ea406f",

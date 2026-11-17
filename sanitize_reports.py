@@ -29,6 +29,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 NUL_PROBE = 8192
 Repl = str | Callable[[re.Match[str]], str]
@@ -64,8 +65,6 @@ CRED = re.compile(
 URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*)://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-SLUG_OTHER = re.compile(r"(?<![A-Za-z0-9])-Users-(?!Shared(?![A-Za-z0-9]))[A-Za-z0-9_.]+?(?=-|/|\s|$)")
-USER_PATH = re.compile(r"(?<![\w.~-])/(?:Users|home)/(?!Shared(?![\w.-]))[\w.-]+")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
@@ -167,20 +166,21 @@ def term_regex(terms: list[str]) -> re.Pattern[str] | None:
 
 Rule = tuple[str, re.Pattern[str], Repl]
 
-GROUPS = ("pii", "windows-home", "ssh-login")
+
+class Rules(NamedTuple):
+    """The Python rules in the order they run: pre (up to and including email), then the shield home op for these home literals, then post (identity and extra terms).
+    WHY the home op sits between them (TRDD-L1I0FP5T): the home rewrite lives in the shield core, so it cannot be a regex rule in the list; it must run after the email rule (a name inside a user@host is hidden by email first) and before the identity terms (a home name is replaced by the path rule, not by the USER label)."""
+
+    pre: list[Rule]
+    homes: list[str]
+    post: list[Rule]
+
+GROUPS = ("pii", "ssh-login")
 # Opt-in groups (--group NAME), off by default. They run after the shield and before the Python rules above, so the markers they write
-# ([REDACTED CARD], ~, [REDACTED]@) are never re-matched by those rules: cred_repl and email_repl skip them (tests/test_groups.py pins it).
+# ([REDACTED CARD], [REDACTED]@) are never re-matched by those rules: cred_repl and email_repl skip them (tests/test_groups.py pins it).
 # A card is 13 to 19 ASCII digits with at most one space or dash between digits, not inside a longer digit or word run, Luhn-valid and
 # starting with a known issuer prefix of the right length (issuer_ok: Luhn alone passes 1 in 10 random runs, e.g. millisecond timestamps).
 CARD = re.compile(r"(?<![A-Za-z0-9_])(?<![0-9][ -])[0-9](?:[ -]?[0-9]){12,18}(?![A-Za-z0-9_])(?![ -][0-9])")
-# C:\Users\name, c:/users/name and the JSON-escaped C:\\Users\\name, replaced by ~ like the Unix /Users/name rule.
-# The system profiles Public, Default, Default User and All Users are not identities and stay.
-# The user segment may hold single inner spaces ("John Smith") only when a path separator follows it; without one it stops at the first space,
-# so prose such as "C:\Users\bob is here" redacts just "bob". Why: with the old no-space class "C:\Users\John Smith\x" leaked "Smith".
-WIN_HOME = re.compile(
-    r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|/)(?i:Users)(?:\\\\|\\|/)(?!(?i:Public|Default|All)(?![\w.-]))"
-    r"(?:[^\\/\s\"\x27`<>|:*?]+(?: [^\\/\s\"\x27`<>|:*?]+)*(?=\\|/)|[^\\/\s\"\x27`<>|:*?]+)"
-)
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
 SSH_USER = re.compile(r"(?<![\w.-])([^\s@:/\"\x27<>\[\]]+)@(?=[A-Za-z0-9\[])")
@@ -225,17 +225,16 @@ def group_rules(groups: tuple[str, ...]) -> list[Rule]:
     rules: list[Rule] = []
     if "pii" in groups:
         rules.append(("card", CARD, card_repl))
-    if "windows-home" in groups:
-        rules.append(("home", WIN_HOME, "~"))
     if "ssh-login" in groups:
         rules.append(("ssh-user", SSH_CMD, ssh_cmd_repl))
     return rules
 
 
-def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> list[Rule]:
+def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> Rules:
     # Only the home prefix is a path risk (it carries the account name): every other path is kept as written, so no information is lost
-    # (owner order 2026-11-16: "never mask file paths ... simply replace all user paths prefixes with the prefix ~/").
-    rules: list[Rule] = [
+    # (owner order 2026-11-16: "never mask file paths ... simply replace all user paths prefixes with the prefix ~/"). The home rewrite itself
+    # is the shield core redactHome (Shield.home), run between the pre and post rules by sanitize_text.
+    pre: list[Rule] = [
         *group_rules(groups),
         ("key", PEM, "[REDACTED PRIVATE KEY]"),
         ("token", TOKENS, "[REDACTED TOKEN]"),
@@ -245,20 +244,18 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
         ("url", URL_LOGIN, lambda m: f"{m.group(1)}://[REDACTED]@"),
         ("email", EMAIL, email_repl),
     ]
+    # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.
     home = os.path.expanduser("~")
-    homes = {h for h in (home, os.path.realpath(home)) if h.count("/") >= 2}
-    rules.append(("path", SLUG_OTHER, "-Users-USER"))
-    for h in sorted(homes, key=len, reverse=True):
-        rules.append(("path", re.compile(re.escape(h) + r"(?![\w-])"), "~"))
-    rules.append(("path", USER_PATH, "~"))
+    homes = sorted({h for h in (home, os.path.realpath(home)) if h.count("/") >= 2})
+    post: list[Rule] = []
     for kind, rx, label in (
         ("identity", term_regex(terms[0]), "USER"),
         ("identity", term_regex(terms[1]), "HOST"),
         ("extra", term_regex(terms[2]), "[REDACTED]"),
     ):
         if rx is not None:
-            rules.append((kind, rx, label))
-    return rules
+            post.append((kind, rx, label))
+    return Rules(pre, homes, post)
 
 
 def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
@@ -345,10 +342,17 @@ class Shield:
         return self._proc
 
     def redact(self, text: str) -> tuple[str, dict[str, int]]:
+        return self._request({"t": text})
+
+    def home(self, text: str, homes: list[str]) -> tuple[str, dict[str, int]]:
+        """The shield core redactHome: home paths of the given home literals (and every Users or home path) become ~ or %USERPROFILE%."""
+        return self._request({"op": "home", "t": text, "homes": homes})
+
+    def _request(self, request: dict[str, object]) -> tuple[str, dict[str, int]]:
         proc = self._start()
         assert proc.stdin is not None and proc.stdout is not None
         try:
-            proc.stdin.write(json.dumps({"t": text}) + "\n")
+            proc.stdin.write(json.dumps(request) + "\n")
             proc.stdin.flush()
         except OSError as e:
             raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {exit_status(proc)})") from None
@@ -384,8 +388,8 @@ class Shield:
             proc.stdout.close()
 
 
-def sanitize_text(text: str, rules: list[Rule], shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
-    """Shield first, then every Python rule. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
+def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
+    """Shield first, then the rules up to email, then the shield home op, then the term rules. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
     originals: list[str] = []
 
     def protect(m: re.Match[str]) -> str:
@@ -403,8 +407,17 @@ def sanitize_text(text: str, rules: list[Rule], shield: Shield, nonce: str) -> t
 
     parked = SHIELD_MARK.sub(park, shielded)
     restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}x(\d+)\]", lambda m: originals[int(m.group(1))], parked)
-    out, counts = apply_rules(restored, rules)
-    out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], out)
+    pre_done, counts = apply_rules(restored, rules.pre)
+    # The parked [REDACTED-<nonce>-N] markers are in the text here; the home rules match only Users, home and slug shapes, so they cannot touch a marker (tests/test_shield_bridge.py pins a marker next to a home path).
+    homed, home_hits = shield.home(pre_done, rules.homes)
+    for kind, n in home_hits.items():
+        # Fail fast: redactHome reports only home-path; any other kind means the core changed under this tool.
+        if kind != "home-path":
+            raise ShieldError("the shield home op returned an unknown hit kind")
+        counts["path"] += n
+    term_done, term_counts = apply_rules(homed, rules.post)
+    counts.update(term_counts)
+    out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], term_done)
     for kind, n in hits.items():
         counts[LEGACY_KINDS.get(kind, TOKEN_LEGACY)[1]] += n
     return out, counts
@@ -486,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         choices=GROUPS,
         help="enable an opt-in redaction group, repeatable, off by default: pii = payment card numbers (Luhn-checked), "
-        "windows-home = Windows home paths, ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays)",
+        "ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays)",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
     args = ap.parse_args(argv)
