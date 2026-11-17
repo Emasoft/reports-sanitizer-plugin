@@ -1,7 +1,7 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "hooks/secret-shield",
-  "commit": "988720bb875159d9c95d6da9b27f228aebbb7875",
+  "commit": "e870610e3071a6da21e0e0ef9d98d674be225abe",
   "files": {
     "KNOWN-MISSES.md": "9ae2c7dc3c1dac4716e18ccaae926d66112feaef0af7ecab6bcd5716922b3723",
     "home.ts": "390f9f7a7ff2a36ca216f5f9e109a3fc5a30e66deff9ac401cacad6ce760ff00",
@@ -11,8 +11,9 @@
     "tests/cards.test.ts": "d70f2ac51a14be4cefc8a750aaf78689875879e54dfbe9a789074a477a70e0f4",
     "tests/email.test.ts": "4ec87b5f944a036c9397391d6484bb91c19415f8756b353f90385178738b7b75",
     "LICENSE": "e0c3e47d1089ea209e135856ead263ecfe3d10a5187bd9db34194722c3038ade",
-    "NOTICE": "52c66884131efff7a55a69feed6344fef4f94a4c7eb695994afbb0066c6c6fcd",
+    "NOTICE": "c55d0a4754577d0e1d8dc85a3aa3acb18fab490b35e26d633090cc3e46b62ea8",
     "patterns.ts": "df9070f074193e46d60517f20ac7aeb837d6b8d9d2a1a8ad7649a5d60415159e",
+    "pipeline.ts": "0c79ed621599e2d5e86538eac044b1436981aeeca760849489d4834a656dc97b",
     "rules/ai.ts": "5e234a95089362a00367a5c1930acf52bddfe6a4d44c026e3b945892a85a66e1",
     "rules/cloud.ts": "39623e7d83ce73ad05ef0869542c6455ee4b037112a1ce8ab2fa4574029480cb",
     "rules/code-hosts.ts": "6389c6650262bebcf542d156c30e767a6524eec1ea1653569bf4336d066d9f60",
@@ -27,6 +28,7 @@
     "tests/load/timing.ts": "1d5b025002e77f513add636425ffb7412820cd0f77318f94db9618402872bcb0",
     "tests/over-bound-json.test.ts": "f6b887c4b125a6eef5be43bec20813f6225c8a508006e16affb3e13b7e0863d9",
     "tests/patterns.test.ts": "144aa9736808692873cd1e9ee308d25484a8e4548d2f5837c313c45295cbdac9",
+    "tests/pipeline.test.ts": "1cf4e789b332927c2c28474b6aef776a967cc255cc4b00e38bc208b5c0a808cc",
     "tests/url-password-walk.test.ts": "f63df52dcb75481e71ba67dce545ea06cc31031d51f2b9e4af784b72c3052fea"
   }
 }
