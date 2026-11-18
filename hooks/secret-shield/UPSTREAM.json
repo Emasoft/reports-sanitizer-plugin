@@ -1,7 +1,7 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "hooks/secret-shield",
-  "commit": "507c5f7c1f26fd9f997df857fa165456672a5e9b",
+  "commit": "aac4efb4c39bc798fdae82065e0f81bc1d8fc474",
   "files": {
     "KNOWN-MISSES.md": "d6390540459ee0477faaa4f287289650280e0c3ea47d33dc2e7184bfd79b7d40",
     "home.ts": "390f9f7a7ff2a36ca216f5f9e109a3fc5a30e66deff9ac401cacad6ce760ff00",

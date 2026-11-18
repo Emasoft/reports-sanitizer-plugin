@@ -1,0 +1,17 @@
+{
+  "source": "Emasoft/ai-maestro-janitor",
+  "path": "scripts/shield_scan",
+  "commit": "aac4efb4c39bc798fdae82065e0f81bc1d8fc474",
+  "files": {
+    "fileset.ts": "bae166ac837d309d8033d188cf54f0ebe66ec4aa1062e9c01e9469797f4f8a81",
+    "jsonl.ts": "b7f8b9e88c09054989f8aa5c3cb4c0e32ce9050e5b4d59615d8582313b3480bc",
+    "redact.ts": "59b0c906b42bf62e1ae8e366732979f7a5c948697db3c00b773843c7f1adf4cc",
+    "restore.ts": "f88f64020df0f94f8d79894692ceceade9d437392b7b94d3813d12a48c934db0",
+    "scan.ts": "b3ae963038bfeccb165a373dcc00093bc7f32189580fd358f12a5c204e6cee10",
+    "vault.ts": "05556e18d21cac4e3ff08f9a5be37dbdabe2843d9c9a5461f0da7ed4f47b53b8",
+    "worker.ts": "7df1e962cc11aab2e5859066ced3d229bdaf9b8264449531b38bac3d52df063c",
+    "writeguard.ts": "269b2a4451f1302a3926a86d4a51ec3ac33ac4eaf0d7d1d47de31dbfd9212013",
+    "tests/jsonl.test.ts": "25ec13f27c2a9969fbc74a6fb71713140f7516db3ba93a871b28b464975011ee",
+    "tests/vault.test.ts": "04a005e9c33b0c986b2b5b595ed30871ff591b503a22cdbe4f369d1c0fbb4b17"
+  }
+}
