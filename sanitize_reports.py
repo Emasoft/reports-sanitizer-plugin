@@ -186,9 +186,9 @@ class Rules(NamedTuple):
 GROUPS = ("ssh-login",)
 # Opt-in groups (--group NAME), off by default; ssh-login is the only one. It runs as a Python rule after the shield and before the rules above; its marker
 # ([REDACTED]@) is never re-matched by those rules or by the shield email op: cred_repl skips it and the core email pass does not read it as an address (tests/test_groups.py pins it).
-# WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (core/cards.ts), reached through the shield bridge op "cards"
+# WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (hooks/secret-shield/cards.ts), reached through the shield bridge op "cards"
 # (Shield.redact always sends that op). One rule on one code path: two copies of the card rule would drift apart. The shared rule hides LESS than the former Python
-# rule by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible (core/KNOWN-MISSES.md lists the misses).
+# rule by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible (hooks/secret-shield/KNOWN-MISSES.md lists the misses).
 # --group pii is rejected by the argparse choices (exit 2), like the retired windows-home group (tests/test_groups.py pins both).
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
@@ -504,7 +504,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=GROUPS,
         help="enable an opt-in redaction group, repeatable, off by default: ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays); "
         "payment card numbers are always hidden by the shared shield core rule, with no flag; it hides LESS than the former Python rule by design: a bare 17 to 19 digit run "
-        "with no card word before it, or a non-standard grouping, stays visible (core/KNOWN-MISSES.md lists the misses); --group pii is retired and exits 2",
+        "with no card word before it, or a non-standard grouping, stays visible (hooks/secret-shield/KNOWN-MISSES.md lists the misses); --group pii is retired and exits 2",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
     args = ap.parse_args(argv)

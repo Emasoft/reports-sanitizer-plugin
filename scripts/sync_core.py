@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""Keep core/ (the vendored janitor secret-shield core) pinned to its upstream commit.
+"""Keep hooks/secret-shield/ (the vendored janitor secret-shield core) pinned to its upstream commit.
 
   sync_core.py --check <janitor-root>                  exit 0 when every pinned file is unchanged upstream
   sync_core.py --pull <janitor-root> --commit <sha>    re-import the pinned files from that commit and re-pin
@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CORE = Path(__file__).resolve().parent.parent / "core"
+CORE = Path(__file__).resolve().parent.parent / "hooks" / "secret-shield"
 PIN_FILE = CORE / "UPSTREAM.json"
 
 
@@ -50,7 +50,7 @@ def pull(janitor_root: Path, commit: str) -> int:
     fetched: dict[str, bytes] = {}
     for rel in pin["files"]:
         fetched[rel] = subprocess.run(["git", "-C", str(janitor_root), "show", f"{full}:{pin['path']}/{rel}"], check=True, capture_output=True).stdout
-    # WHY write only after every file was fetched: one failing git call must leave core/ untouched.
+    # WHY write only after every file was fetched: one failing git call must leave hooks/secret-shield/ untouched.
     for rel, data in fetched.items():
         target = CORE / rel
         target.parent.mkdir(parents=True, exist_ok=True)

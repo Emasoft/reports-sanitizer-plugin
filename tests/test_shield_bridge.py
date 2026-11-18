@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "sanitize_reports.py"
 BRIDGE = ROOT / "shield_bridge.ts"
 
-# Fake secrets, assembled at runtime so no scanner flags this test file itself. Shapes come from core/rules/*.ts.
+# Fake secrets, assembled at runtime so no scanner flags this test file itself. Shapes come from hooks/secret-shield/rules/*.ts.
 FAMILIES = {
     "stripe": "sk_" + "live_" + "A1b2C3d4E5f6G7h8I9j0K1l2",
     "slack-webhook": "https://hooks." + "slack.com/services/" + "T0123ABCD" + "/B0456EFGH/" + "Xy12Zw34Vu56Ts78Rq90Pn12",

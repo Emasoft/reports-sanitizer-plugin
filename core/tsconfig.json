@@ -1,7 +1,0 @@
-{
-  "compilerOptions": {
-    "paths": {
-      "claude-code/testing": ["./test-kit.ts"]
-    }
-  }
-}

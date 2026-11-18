@@ -1,4 +1,4 @@
-"""core/ must stay byte-identical to the janitor secret-shield commit pinned in core/UPSTREAM.json."""
+"""hooks/secret-shield/ must stay byte-identical to the janitor secret-shield commit pinned in hooks/secret-shield/UPSTREAM.json."""
 
 import hashlib
 import json
@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CORE = ROOT / "core"
+CORE = ROOT / "hooks" / "secret-shield"
 SYNC = ROOT / "scripts" / "sync_core.py"
-OWN_FILES = {"test-kit.ts", "tsconfig.json", "package.json", "UPSTREAM.json", "tests/string-spans.test.ts"}
+OWN_FILES = {"tests/test-kit.ts", "tsconfig.json", "package.json", "UPSTREAM.json", "tests/string-spans.test.ts"}
 
 
 def pinned() -> dict[str, str]:
@@ -30,7 +30,7 @@ def fake_janitor(tmp_path: Path) -> Path:
 
 
 def test_every_pinned_file_exists_with_its_pinned_sha256() -> None:
-    """Each file listed in core/UPSTREAM.json exists and hashes to the pinned sha256."""
+    """Each file listed in hooks/secret-shield/UPSTREAM.json exists and hashes to the pinned sha256."""
     for rel, expected in pinned().items():
         file = CORE / rel
         assert file.is_file(), f"{rel} missing"
@@ -38,9 +38,9 @@ def test_every_pinned_file_exists_with_its_pinned_sha256() -> None:
 
 
 def test_core_holds_no_unlisted_file() -> None:
-    """core/ contains only pinned files, the four own files and node_modules content."""
+    """hooks/secret-shield/ contains only pinned files, the five own files and node_modules content."""
     allowed = set(pinned()) | OWN_FILES
-    # .DS_Store is macOS Finder metadata, written by the OS whenever the folder is shown (one appeared in core/ minutes after
+    # .DS_Store is macOS Finder metadata, written by the OS whenever the folder is shown (one appeared in hooks/secret-shield/ minutes after
     # the merge); it is not part of the vendored copy, so it is not counted. Any other unlisted file still fails.
     found = {
         f.relative_to(CORE).as_posix()
@@ -77,7 +77,7 @@ def git(repo: Path, *args: str) -> str:
 
 
 def test_pull_copies_the_pinned_files_from_a_commit_and_re_pins(tmp_path: Path) -> None:
-    """sync_core.py --pull writes the commit content into core/ and rewrites UPSTREAM.json with that sha and the new hashes."""
+    """sync_core.py --pull writes the commit content into hooks/secret-shield/ and rewrites UPSTREAM.json with that sha and the new hashes."""
     janitor = fake_janitor(tmp_path / "janitor")
     changed = b"export const changed = 1\n"
     (janitor / "hooks" / "secret-shield" / "patterns.ts").write_bytes(changed)
@@ -87,13 +87,13 @@ def test_pull_copies_the_pinned_files_from_a_commit_and_re_pins(tmp_path: Path) 
     sha = git(janitor, "rev-parse", "HEAD")
     project = tmp_path / "project"
     (project / "scripts").mkdir(parents=True)
-    (project / "core").mkdir()
+    (project / "hooks" / "secret-shield").mkdir(parents=True)
     shutil.copy2(SYNC, project / "scripts" / "sync_core.py")
-    shutil.copy2(CORE / "UPSTREAM.json", project / "core" / "UPSTREAM.json")
+    shutil.copy2(CORE / "UPSTREAM.json", project / "hooks" / "secret-shield" / "UPSTREAM.json")
     result = subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(janitor), "--commit", "HEAD"], check=False, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (project / "core" / "patterns.ts").read_bytes() == changed
-    pin = json.loads((project / "core" / "UPSTREAM.json").read_text(encoding="utf-8"))
+    assert (project / "hooks" / "secret-shield" / "patterns.ts").read_bytes() == changed
+    pin = json.loads((project / "hooks" / "secret-shield" / "UPSTREAM.json").read_text(encoding="utf-8"))
     assert pin["commit"] == sha
     assert pin["files"]["patterns.ts"] == hashlib.sha256(changed).hexdigest()
     assert pin["files"]["rules/ai.ts"] == pinned()["rules/ai.ts"]
@@ -108,11 +108,11 @@ def test_pull_of_an_unknown_commit_fails_and_leaves_core_untouched(tmp_path: Pat
     git(janitor, "commit", "-q", "-m", "fake janitor")
     project = tmp_path / "project"
     (project / "scripts").mkdir(parents=True)
-    (project / "core").mkdir()
+    (project / "hooks" / "secret-shield").mkdir(parents=True)
     shutil.copy2(SYNC, project / "scripts" / "sync_core.py")
-    shutil.copy2(CORE / "UPSTREAM.json", project / "core" / "UPSTREAM.json")
-    before = (project / "core" / "UPSTREAM.json").read_bytes()
+    shutil.copy2(CORE / "UPSTREAM.json", project / "hooks" / "secret-shield" / "UPSTREAM.json")
+    before = (project / "hooks" / "secret-shield" / "UPSTREAM.json").read_bytes()
     result = subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(janitor), "--commit", "0" * 40], check=False, capture_output=True, text=True)
     assert result.returncode != 0
-    assert (project / "core" / "UPSTREAM.json").read_bytes() == before
-    assert sorted(f.name for f in (project / "core").iterdir()) == ["UPSTREAM.json"]
+    assert (project / "hooks" / "secret-shield" / "UPSTREAM.json").read_bytes() == before
+    assert sorted(f.name for f in (project / "hooks" / "secret-shield").iterdir()) == ["UPSTREAM.json"]
