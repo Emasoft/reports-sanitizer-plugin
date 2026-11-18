@@ -4,7 +4,7 @@ title: move the vendored core from core to hooks/secret-shield
 column: todo
 status: tasked
 created: 2026-11-18T10:13:08+0100
-updated: 2026-11-18T10:13:08+0100
+updated: 2026-11-18T16:42:53+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -16,6 +16,7 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-18T10:13:08+0100
 parent-trdd: S9Y7FUSR
+implementation-commits: [cbb7bfc]
 ---
 
 # move the vendored core from core to hooks/secret-shield

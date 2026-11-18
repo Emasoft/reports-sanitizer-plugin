@@ -4,7 +4,7 @@ title: re-pin the vendored core to a janitor commit that has stringSpans
 column: todo
 status: tasked
 created: 2026-11-18T10:13:07+0100
-updated: 2026-11-18T10:13:07+0100
+updated: 2026-11-18T16:43:02+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -16,6 +16,7 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-18T10:13:07+0100
 parent-trdd: S9Y7FUSR
+implementation-commits: [4ae7fbf]
 ---
 
 # re-pin the vendored core to a janitor commit that has stringSpans
@@ -25,3 +26,4 @@ Increment 1a of the merge plan (section 7). Files: core/patterns.ts, core/UPSTRE
 ## Approval log
 
 - 2026-11-18T10:13:07+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-11-18T16:43:02+0100 — by cheap-worker for main-agent: line 23 (core/ paths) is historical plan text from before the move to hooks/secret-shield in commit cbb7bfc
