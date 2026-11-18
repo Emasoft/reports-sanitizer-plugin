@@ -64,7 +64,6 @@ CRED = re.compile(
 )
 URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*)://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
@@ -94,6 +93,7 @@ LEGACY_KINDS = {
     "npmrc-auth-token": ("[REDACTED]", "cred"),
     "ssh-public-key": ("[REDACTED SSH KEY]", "ssh"),
     "payment-card": ("[REDACTED CARD]", "card"),
+    "email": ("[REDACTED EMAIL]", "email"),
     **dict.fromkeys(TOKEN_KINDS, TOKEN_LEGACY),
 }
 
@@ -109,14 +109,6 @@ def cred_repl(m: re.Match[str]) -> str:
     q = val[0] if quoted else ""
     pre = m.group("pre")
     return f"{pre}{q}[REDACTED]{q}"
-
-
-def email_repl(m: re.Match[str]) -> str:
-    low = m.group(0).lower()
-    domain = low.rsplit("@", 1)[1]
-    if domain == "users.noreply.github.com" or low == "noreply@anthropic.com" or domain in ("example.com", "example.org"):
-        return m.group(0)
-    return "[REDACTED EMAIL]"
 
 
 def git_toplevel(directory: str) -> str | None:
@@ -184,8 +176,8 @@ Rule = tuple[str, re.Pattern[str], Repl]
 
 
 class Rules(NamedTuple):
-    """The Python rules in the order they run: pre (up to and including email), then the shield home op for these home literals, then post (identity and extra terms).
-    WHY the home op sits between them (TRDD-L1I0FP5T): the home rewrite lives in the shield core, so it cannot be a regex rule in the list; it must run after the email rule (a name inside a user@host is hidden by email first) and before the identity terms (a home name is replaced by the path rule, not by the USER label)."""
+    """The Python rules in the order they run: pre (before the email pass), then the shield email op and the shield home op for these home literals (run by sanitize_text, not rules), then post (identity and extra terms).
+    WHY the email and home ops sit between them (TRDD-L1I0FP5T): both rewrites live in the shield core, so they cannot be regex rules in the list. Email runs after the url and cred rules (a url password is already a label) and before the home op, which runs before the identity terms (a home name is replaced by the path rule, not by the USER label; a name in the local part of an address is hidden by email first)."""
 
     pre: list[Rule]
     homes: list[str]
@@ -193,7 +185,7 @@ class Rules(NamedTuple):
 
 GROUPS = ("ssh-login",)
 # Opt-in groups (--group NAME), off by default; ssh-login is the only one. It runs as a Python rule after the shield and before the rules above; its marker
-# ([REDACTED]@) is never re-matched by those rules: cred_repl and email_repl skip it (tests/test_groups.py pins it).
+# ([REDACTED]@) is never re-matched by those rules or by the shield email op: cred_repl skips it and the core email pass does not read it as an address (tests/test_groups.py pins it).
 # WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (core/cards.ts), reached through the shield bridge op "cards"
 # (Shield.redact always sends that op). One rule on one code path: two copies of the card rule would drift apart. The shared rule hides LESS than the former Python
 # rule by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible (core/KNOWN-MISSES.md lists the misses).
@@ -225,7 +217,6 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
         ("ssh", SSH, "[REDACTED SSH KEY]"),
         ("cred", CRED, cred_repl),
         ("url", URL_LOGIN, lambda m: f"{m.group(1)}://[REDACTED]@"),
-        ("email", EMAIL, email_repl),
     ]
     # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.
     home = os.path.expanduser("~")
@@ -328,6 +319,10 @@ class Shield:
         """The shield core redact() followed by the core payment-card pass: the bridge op "cards", which every run uses."""
         return self._request({"op": "cards", "t": text})
 
+    def email(self, text: str) -> tuple[str, dict[str, int]]:
+        """The shield core email pass, with git clone addresses hidden too (the bridge op "email"): addresses become [JANITOR-REDACTED:email]."""
+        return self._request({"op": "email", "t": text})
+
     def home(self, text: str, homes: list[str]) -> tuple[str, dict[str, int]]:
         """The shield core redactHome: home paths of the given home literals (and every Users or home path) become ~ or %USERPROFILE%."""
         return self._request({"op": "home", "t": text, "homes": homes})
@@ -373,7 +368,7 @@ class Shield:
 
 
 def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
-    """Shield first, then the rules up to email, then the shield home op, then the term rules. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
+    """Shield first, then the Python rules, then the shield email op, then the shield home op, then the term rules. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
     originals: list[str] = []
 
     def protect(m: re.Match[str]) -> str:
@@ -394,6 +389,15 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
     parked = SHIELD_MARK.sub(park, shielded)
     restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}x(\d+)\]", lambda m: originals[int(m.group(1))], parked)
     pre_done, counts = apply_rules(restored, rules.pre)
+    # WHY the email pass is a shield op run here and no longer a Python regex rule (TRDD-L1I0FP5T step B): the email rule is shared with the live shield, so the address grammar lives in the core only. It runs exactly where the old EMAIL rule ran (after the cred and url rules, so a url password is already a label; before the home op and the identity terms), which keeps the --group ssh-login output as it was.
+    # The labels and the markers already in the text are swapped for sentinels again, as for the first call, so a literal marker in a report is never relabelled. The op hides git clone addresses too (rule G off), so this tool hides nothing less than the Python rule did.
+    emailed, email_hits = shield.email(PROTECT.sub(protect, pre_done))
+    for kind, n in email_hits.items():
+        # Fail fast, as for the home op: the email op reports only email.
+        if kind != "email":
+            raise ShieldError("the shield email op returned an unknown hit kind")
+        counts[LEGACY_KINDS[kind][1]] += n
+    pre_done = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}x(\d+)\]", lambda m: originals[int(m.group(1))], emailed.replace("[JANITOR-REDACTED:email]", LEGACY_KINDS["email"][0]))
     # The parked [REDACTED-<nonce>-N] markers are in the text here; the home rules match only Users, home and slug shapes, so they cannot touch a marker (tests/test_shield_bridge.py pins a marker next to a home path).
     homed, home_hits = shield.home(pre_done, rules.homes)
     for kind, n in home_hits.items():

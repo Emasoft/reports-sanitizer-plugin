@@ -235,6 +235,28 @@ def test_p_bridge_rejects_unknown_op() -> None:
     assert "secretvalue" not in res.stdout + res.stderr
 
 
+def test_r_bridge_email_op_hides_plain_and_git_clone_addresses() -> None:
+    """A request with op email hides a plain address and an scp-form git clone address, keeps an address at example.com, and counts two email hits."""
+    plain = "jo" + "@" + "corp" + ".net"
+    clone_host = "git" + "@" + "git" + "host" + ".io"
+    docs = "ann" + "@" + "example" + ".com"
+    text = f"mail {plain} clone {clone_host}:acme/tool.git doc {docs} end"
+    res = bridge(json.dumps({"op": "email", "t": text}) + "\n")
+    assert res.returncode == 0
+    assert json.loads(res.stdout) == {
+        "t": f"mail [JANITOR-REDACTED:email] clone [JANITOR-REDACTED:email]:acme/tool.git doc {docs} end",
+        "h": {"email": 2},
+    }
+
+
+def test_s_bridge_git_clone_address_without_op_is_unchanged() -> None:
+    """The same git clone address sent with no op (the secrets pass) comes back unchanged, so the hiding comes from op email only."""
+    clone = "git" + "@" + "git" + "host" + ".io" + ":acme/tool.git"
+    res = bridge(json.dumps({"t": f"clone {clone} end"}) + "\n")
+    assert res.returncode == 0
+    assert json.loads(res.stdout) == {"t": f"clone {clone} end", "h": {}}
+
+
 def test_q_shield_marker_survives_next_to_a_home_path(tmp_path: Path) -> None:
     """A shield marker on the same line as a home path (before, after, or glued behind it) comes out as its own label while the path still becomes ~."""
     f = tmp_path / "report.md"
