@@ -5,6 +5,9 @@ description = "Redact secrets, private paths and identity from report folders"
 requires-python = ">=3.12"
 license = "MIT"
 
+[project.scripts]
+shield-scan = "shield_scan_cli:main"
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
 

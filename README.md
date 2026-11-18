@@ -20,6 +20,16 @@ Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shiel
 
 Install globally: `ln -s <this dir>/sanitize_reports.py ~/.local/bin/sanitize-reports`. Tests: `uv run --with pytest pytest -q`.
 
+## shield-scan
+
+`shield-scan [scan.ts options] [root]` runs the vendored secrets-shield scanner (`scripts/shield_scan/scan.ts`) under [bun](https://bun.sh): a separate command with its own exit codes; `sanitize-reports` output and exit codes do not change. Every argument goes to scan.ts as given (`--out PATH`, `--redact`, `--passes`, `--all`, ...; see the header of `scripts/shield_scan/scan.ts`), except that a relative root or `--out` path is made absolute against the folder you ran it from, and with no root that folder is passed as the root. It sets `SECRETS_SHIELD_SCAN_VERSION` to the `version` in this repo `pyproject.toml`, which is the `plugin_version` of the summary line. `--out` must be outside any git work tree.
+
+Exit codes: scan.ts own, passed through: 0 complete with no findings, 1 findings, 2 usage or fatal error, 3 incomplete scan. The wrapper adds 4: bun not on PATH. It exits 2 when `scripts/shield_scan/scan.ts` or `pyproject.toml` cannot be read. A child killed by a signal exits 128 plus the signal.
+
+bun runs from this repo folder, never from the scanned one: bun loads `bunfig.toml` (a `preload` runs code) and `.env` from its working folder, so a scan run from inside an untrusted tree would otherwise execute that tree own `bunfig.toml`.
+
+Install globally: `ln -s <this dir>/shield_scan_cli.py ~/.local/bin/shield-scan`. Tests: `uv run --with pytest pytest -q tests/test_shield_scan_cli.py`.
+
 ## What it redacts
 
 - PEM private keys; API tokens (Anthropic, OpenRouter, OpenAI, GitHub, GitLab, Slack, AWS, Google, Hugging Face, npm, Docker Hub `dckr_pat_`/`dckr_oat_`, JWT); Bearer values; SSH public keys.
