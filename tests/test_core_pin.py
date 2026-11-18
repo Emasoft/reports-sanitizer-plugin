@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "core"
 SYNC = ROOT / "scripts" / "sync_core.py"
-OWN_FILES = {"test-kit.ts", "tsconfig.json", "package.json", "UPSTREAM.json"}
+OWN_FILES = {"test-kit.ts", "tsconfig.json", "package.json", "UPSTREAM.json", "tests/string-spans.test.ts"}
 
 
 def pinned() -> dict[str, str]:
