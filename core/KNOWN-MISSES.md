@@ -346,7 +346,7 @@ Test: KNOWN MISS card-glued-to-letter-or-underscore: a card number glued to a le
 
 ## email-git-local-part
 
-Reason: (c) a deliberate scope decided for TRDD-L1I0FP5T (increment 3): the email pass (hooks/secret-shield/email.ts) hides what the report-sanitizer EMAIL rule hides, span for span, except the address of a git clone over SSH. That address names a service account (git), not a person, and report-sanitizer's ssh_cmd_repl keeps it visible for the same reason. No false-positive count was measured for it.
+Reason: (c) a deliberate scope decided for TRDD-L1I0FP5T (increment 3): the email pass (hooks/secret-shield/email.ts) hides what the report-sanitizer EMAIL rule hides, span for span, except the address of a git clone over SSH. That address names a service account (git), not a person, and report-sanitizer's ssh_cmd_repl keeps it visible for the same reason. No false-positive count was measured for it. This is the default (rule G): a caller can turn it off with the cloneAddresses option set to hidden, which then hides a clone address like any other address; report-sanitizer does, because its own rule hides a clone address and a report must hide nothing less than before.
 Shape: a local part equal to git in any letter case, at a host, when the character right after the matched domain is a colon followed by a letter, a digit, a slash, a tilde, an underscore or a hyphen (the scp-like clone form: git, at sign, host, colon, owner, slash, repository), or when the local part comes directly after ssh:// or git+ssh:// (the URL form; the scheme in any letter case).
 Hidden instead: a git local part anywhere else (alone, before a comma or a dot, before a colon followed by a space, a dot or nothing), a local part that only contains git (a letter before it, or git then a dot and more characters), and any other local part after ssh://.
 Card: none
@@ -399,3 +399,11 @@ Shape: an address whose last label is two or more letters followed by a digit or
 Hidden instead: the same address with a last label of letters only (hidden whole).
 Card: none
 Test: KNOWN MISS email-domain-tail-after-letter-run: the digits, or the hyphen and digits, after the leading letters of the last label stay visible, a last label of letters is hidden whole
+
+## assignment-after-text-on-the-same-line
+
+Reason: (d) an open defect: the line pass of redactAssignments (hooks/secret-shield/patterns.ts:533) was written for .env, shell, YAML and TOML lines, and its regex is anchored to the whole line (^ and $ with the m flag), so a secret-name assignment is hidden only when it opens the line (after an optional export, a declaration word or a quote). After other text on the same line it is not read. A pass for the middle of a line needs a false-match measurement first (old against new on the plugin cache and the code tree, a sample of the new hits read, the time at 256 KB against the 100 ms limit), planned on TRDD-0UVFDPQP. Given up: a real password, token or key written in a command line, in prose after a colon or in a JSON string stays visible, in plain text and in transcript lines (redactJsonLine inherits it: 7 of the 8 whole cells of its table).
+Shape: a secret-name assignment after other text on its line: a CLI long flag with an equals sign (--password=<value>) or with a space (--password <value>), an environment prefix after other words (sudo API_KEY=<value> node app.js) or after a semicolon, an assignment after text and a colon (config: api_key=<value>), a quoted assignment after text (set token="<value>" now), two assignments on one line (user=bob password=<value>), and the same text inside a JSON string.
+Hidden instead: the same assignment as the whole line (password=<value>), and a JSON pair with the name as its key.
+Card: TRDD-0UVFDPQP
+Test: KNOWN DEFECT TRDD-0UVFDPQP assignment-after-text-on-the-same-line: a secret-name assignment after other text on the same line is not hidden, as the whole line it is
