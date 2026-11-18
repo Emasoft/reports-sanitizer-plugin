@@ -69,6 +69,10 @@ NOISY_NAMES = {"root", "user", "runner", "localhost"}
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
+# Spans the term rules must never rewrite: the secret-shield marker and the janitor marker. WHY: restore parses a shield marker and a changed Type or ID breaks it (TRDD-RMZBXBU1); the term rules run after the sentinels are restored, so PROTECT does not cover them.
+# The shield part MUST stay equal to SHIELD_MARKER in scripts/shield_scan/redact.ts:13 (UUID_V4 at redact.ts:11); tests/test_shield_marker.py compares the two.
+SHIELD_MARKER_SOURCE = r"\[REDACTED-BY-SECRET-SHIELD\. Type: [A-Za-z0-9_-]+\. ID: [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\]"
+MARKER_SPAN = re.compile(SHIELD_MARKER_SOURCE + r"|\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]")
 # Shield kind -> (label shown in the output, counter name). Every kind the core can emit is listed (TRDD-L1I0FP5T step B2).
 # WHY the explicit lists: an unmapped kind silently falls to TOKEN_LEGACY below. ssh-public-key is new since janitor 90aabbf0 (the old SSH rule gave the ssh label and counter). TOKEN_KINDS get the token label and counter:
 # measured on the old tree (scripts_dev/aws_probe.py), aws-secret-key assignments already came out as [REDACTED TOKEN] / token, so no kind outside the cred group changes label or counter; for kinds the old Python rules never covered the token label is the fallback.
@@ -246,6 +250,21 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
     return text, counts
 
 
+def apply_rules_outside_markers(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
+    # WHY (TRDD-RMZBXBU1): a term inside a marker (a user named stripe, a hex prefix of the ID) must not change it: restore parses the Type and the ID. Only the gaps between marker spans go through the rules; the spans are kept verbatim.
+    counts: Counter[str] = Counter()
+    out: list[str] = []
+    pos = 0
+    for m in MARKER_SPAN.finditer(text):
+        gap, gap_counts = apply_rules(text[pos : m.start()], rules)
+        out += [gap, m.group(0)]
+        counts.update(gap_counts)
+        pos = m.end()
+    tail, tail_counts = apply_rules(text[pos:], rules)
+    counts.update(tail_counts)
+    return "".join(out) + tail, counts
+
+
 def collect(paths: list[Path]) -> tuple[list[Path], list[OSError]]:
     files: list[Path] = []
     walk_errors: list[OSError] = []
@@ -405,7 +424,7 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
         if kind != "home-path":
             raise ShieldError("the shield home op returned an unknown hit kind")
         counts["path"] += n
-    term_done, term_counts = apply_rules(homed, rules.post)
+    term_done, term_counts = apply_rules_outside_markers(homed, rules.post)
     counts.update(term_counts)
     out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], term_done)
     for kind, n in hits.items():
