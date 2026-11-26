@@ -1,0 +1,16 @@
+# Canonical ruff configuration (CPV issue #254). Read by BOTH the local gate
+# (ruff discovers .ruff.toml) and CI's Mega-Linter (PYTHON_RUFF_CONFIG_FILE).
+# Do not edit: the canonical-pipeline drift check compares this file byte for byte.
+line-length = 120
+# The git hooks are Python but git requires those exact EXTENSIONLESS filenames, so
+# ruff's default discovery skips them and `ruff check git-hooks/` prints "No Python
+# files found" followed by "All checks passed" — a VACUOUS green over the script that
+# gates every push.
+extend-include = ["git-hooks/pre-push"]
+
+[lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"tests/*.py" = ["E402"]

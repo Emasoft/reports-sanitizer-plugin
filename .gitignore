@@ -7,3 +7,15 @@ __pycache__/
 !/.trashcan/.gitkeep
 !/.trashcan/README.txt
 /.janitor/
+
+# Added by CPV standardize
+.claude/
+.tldr/
+llm_externalizer_output/
+.venv/
+.env
+dist/
+build/
+.coverage
+.ruff_cache/
+node_modules/
