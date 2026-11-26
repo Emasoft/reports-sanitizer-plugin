@@ -386,8 +386,35 @@ class Shield:
             proc.stdout.close()
 
 
+# WHY this pass exists (TRDD-G3MYQGZ3): reports pasted from terminals carry ANSI colour codes, bells and invisible bidi or
+# zero-width characters. They garble a report when it is read, and a bidi override can make text read differently from
+# what it is. ANSI sequences carry no content, so they are removed; every other control is shown as visible text, so the
+# reader still sees that one was there. Tab, LF and CR are ordinary text. NUL is refused earlier as binary input, and a
+# BOM is left alone, both pinned by tests/test_stdin_mode.py.
+# WHY the invisible ranges are built with chr() (TRDD-G3MYQGZ3): a literal zero-width or bidi character in this source
+# would be the very Trojan-source hazard the pass exists to expose, and ruff rejects it (PLE2502, PLE2515).
+INVISIBLE_RANGES = ((0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069))
+# The third alternative is any ESC sequence that is not CSI or OSC: optional intermediates, then one final byte, so ESC 7
+# and ESC 8 (save and restore cursor) and ESC c (reset) are removed whole, not left behind as a visible escape plus a digit.
+ANSI_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]|\x9b[0-?]*[ -/]*[@-~]")
+CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in INVISIBLE_RANGES) + "]")
+
+
+def neutralize_controls(text: str) -> tuple[str, int]:
+    """Remove ANSI escape sequences and show every other control character as visible text; return the text and the count."""
+    stripped, removed = ANSI_SEQUENCE.subn("", text)
+
+    def show(m: re.Match[str]) -> str:
+        code = ord(m.group(0))
+        return f"\\x{code:02x}" if code < 0x100 else f"<U+{code:04X}>"
+
+    shown, escaped = CONTROL_CHARACTER.subn(show, stripped)
+    return shown, removed + escaped
+
+
 def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
     """Shield first, then the Python rules, then the shield email op, then the shield home op, then the term rules. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
+    text, control_hits = neutralize_controls(text)
     originals: list[str] = []
 
     def protect(m: re.Match[str]) -> str:
@@ -429,6 +456,8 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
     out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], term_done)
     for kind, n in hits.items():
         counts[LEGACY_KINDS.get(kind, TOKEN_LEGACY)[1]] += n
+    if control_hits:
+        counts["control"] += control_hits
     return out, counts
 
 
