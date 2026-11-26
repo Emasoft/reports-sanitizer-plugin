@@ -61,7 +61,7 @@ def test_b_second_run_changes_nothing(tmp_path: Path) -> None:
 def scan_email_findings(root: Path, passes: str) -> int:
     """Findings of the vendored scanner over root with the given passes (it needs bun and a findings file outside any git work tree)."""
     out = root.parent / f"findings-{passes}.jsonl"
-    env = dict(os.environ, SECRETS_SHIELD_SCAN_VERSION="0.0.0")
+    env = dict(os.environ, SHIELD_SCAN_VERSION="0.0.0")
     res = subprocess.run(["bun", "run", str(SCAN), "--passes", passes, "--out", str(out), str(root)], capture_output=True, text=True, env=env, check=False)
     assert res.returncode in (0, 1), res.stderr
     summary = json.loads(out.read_text(encoding="utf-8").splitlines()[-1])
@@ -96,10 +96,11 @@ def test_d_term_rules_leave_markers_alone(tmp_path: Path, flag: str, term: str, 
     assert res.returncode == 0, res.stderr
     assert f.read_text(encoding="utf-8") == f"{shield} {label} {janitor}\n"
 
-def test_e_marker_pattern_equals_redact_ts() -> None:
-    """The Python shield-marker pattern is the same pattern as SHIELD_MARKER in scripts/shield_scan/redact.ts (it must stay equal: the term-rule guard relies on it), and it matches a marker built from that source."""
-    src = (ROOT / "scripts" / "shield_scan" / "redact.ts").read_text(encoding="utf-8")
-    uuid_line = next(line for line in src.splitlines() if line.startswith("const UUID_V4 = String.raw`"))
+def test_e_marker_pattern_equals_marker_ts() -> None:
+    """The Python shield-marker pattern is the same pattern as SHIELD_MARKER in hooks/secret-shield/marker.ts (it must stay equal: the term-rule guard relies on it), and it matches a marker built from that source."""
+    # WHY marker.ts and not scripts/shield_scan/redact.ts: since janitor 4153503e the marker grammar lives in the core and redact.ts imports it.
+    src = (ROOT / "hooks" / "secret-shield" / "marker.ts").read_text(encoding="utf-8")
+    uuid_line = next(line for line in src.splitlines() if line.startswith("export const UUID_V4 = String.raw`"))
     marker_line = next(line for line in src.splitlines() if line.startswith("export const SHIELD_MARKER = String.raw`"))
     uuid_src = uuid_line.split("`")[1]
     ts_pattern = marker_line.split("`")[1].replace("${UUID_V4}", uuid_src).replace("(", "").replace(")", "")

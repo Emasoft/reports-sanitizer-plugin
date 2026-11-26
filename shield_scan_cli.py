@@ -22,7 +22,8 @@ PYPROJECT = ROOT / "pyproject.toml"
 
 def project_version() -> str:
     # WHY pyproject.toml is the only version source and there is no fallback: the vendored scan.ts has no .claude-plugin/plugin.json to read
-    # (it would exit 2 on every run), so it reads SECRETS_SHIELD_SCAN_VERSION, and the summary line must name the version of this repo.
+    # (it would exit 2 on every run), so it reads SHIELD_SCAN_VERSION, and the summary line must name the version of this repo.
+    # WHY not SECRETS_SHIELD_SCAN_VERSION: janitor a98fc716 renamed it, the CPV rule CRED_ENV_READ blocks env names that contain SECRET.
     return str(tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"])
 
 # Options of scan.ts that take a value (its parseArgs, pinned in scripts/shield_scan/UPSTREAM.json); only --out and the root are paths.
@@ -83,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"shield-scan: cannot read the project version from {PYPROJECT} ({type(e).__name__})", file=sys.stderr)
         return 2
     env = dict(os.environ)
-    env["SECRETS_SHIELD_SCAN_VERSION"] = version
+    env["SHIELD_SCAN_VERSION"] = version
     # cwd=ROOT keeps bun out of the scanned folder (see anchor_args); stdio is inherited because scan.ts prints the summary line and the
     # findings file path on stdout and its fixed error text on stderr, and both must reach the caller as they are.
     code = subprocess.run([bun, str(SCAN), *anchor_args(args, os.getcwd())], env=env, cwd=ROOT, check=False).returncode

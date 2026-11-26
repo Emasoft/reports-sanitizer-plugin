@@ -70,7 +70,7 @@ BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
 # Spans the term rules must never rewrite: the secret-shield marker and the janitor marker. WHY: restore parses a shield marker and a changed Type or ID breaks it (TRDD-RMZBXBU1); the term rules run after the sentinels are restored, so PROTECT does not cover them.
-# The shield part MUST stay equal to SHIELD_MARKER in scripts/shield_scan/redact.ts:13 (UUID_V4 at redact.ts:11); tests/test_shield_marker.py compares the two.
+# The shield part MUST stay equal to SHIELD_MARKER in hooks/secret-shield/marker.ts:9 (UUID_V4 at marker.ts:6); tests/test_shield_marker.py compares the two.
 SHIELD_MARKER_SOURCE = r"\[REDACTED-BY-SECRET-SHIELD\. Type: [A-Za-z0-9_-]+\. ID: [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\]"
 MARKER_SPAN = re.compile(SHIELD_MARKER_SOURCE + r"|\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]")
 # Shield kind -> (label shown in the output, counter name). Every kind the core can emit is listed (TRDD-L1I0FP5T step B2).

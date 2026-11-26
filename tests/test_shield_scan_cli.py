@@ -25,7 +25,7 @@ needs_bun = pytest.mark.skipif(shutil.which("bun") is None, reason="bun is not i
 
 def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
-    e.pop("SECRETS_SHIELD_SCAN_VERSION", None)  # the wrapper must set it, so a value from the caller must not help
+    e.pop("SHIELD_SCAN_VERSION", None)  # the wrapper must set it, so a value from the caller must not help
     e.update(env or {})
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False)
 
@@ -123,7 +123,7 @@ def test_a_bunfig_preload_in_the_scanned_folder_does_not_run(tmp_path: Path) -> 
     marker = tmp_path / "PWNED"
     (evil / "pwn.ts").write_text(f"require(\"fs\").writeFileSync({json.dumps(str(marker))}, \"x\")\n", encoding="utf-8")
     (evil / "bunfig.toml").write_text("preload = [\"./pwn.ts\"]\n", encoding="utf-8")
-    e = {k: v for k, v in os.environ.items() if k != "SECRETS_SHIELD_SCAN_VERSION"}
+    e = {k: v for k, v in os.environ.items() if k != "SHIELD_SCAN_VERSION"}
     res = subprocess.run([sys.executable, str(SCRIPT), "--out", str(tmp_path / "out.jsonl")], capture_output=True, text=True, env=e, cwd=evil, check=False)
     assert res.returncode == 0, res.stderr
     assert summary(res)["files_scanned"] == 2  # the default root is the working folder: both files of the tree were read
@@ -134,7 +134,7 @@ def test_a_bunfig_preload_in_the_scanned_folder_does_not_run(tmp_path: Path) -> 
 def test_relative_root_and_out_mean_the_callers_folder(tmp_path: Path) -> None:
     """A relative root and a relative --out are taken against the folder the command was run from, not the repo folder."""
     tree(tmp_path, "nothing secret here\n")
-    e = {k: v for k, v in os.environ.items() if k != "SECRETS_SHIELD_SCAN_VERSION"}
+    e = {k: v for k, v in os.environ.items() if k != "SHIELD_SCAN_VERSION"}
     res = subprocess.run([sys.executable, str(SCRIPT), "--out", "rel-out.jsonl", "tree"], capture_output=True, text=True, env=e, cwd=tmp_path, check=False)
     assert res.returncode == 0, res.stderr
     assert (tmp_path / "rel-out.jsonl").is_file()
