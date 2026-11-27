@@ -2,11 +2,9 @@
 # (ruff discovers .ruff.toml) and CI's Mega-Linter (PYTHON_RUFF_CONFIG_FILE).
 # Do not edit: the canonical-pipeline drift check compares this file byte for byte.
 line-length = 120
-# The git hooks are Python but git requires those exact EXTENSIONLESS filenames, so
-# ruff's default discovery skips them and `ruff check git-hooks/` prints "No Python
-# files found" followed by "All checks passed" — a VACUOUS green over the script that
-# gates every push.
-extend-include = ["git-hooks/pre-push"]
+# WHY no extend-include of git-hooks/pre-push here (local deviation from canon, upstream CPV#272): the canonical
+# gen_pre_push_hook writes that hook as a POSIX sh script, so `ruff check --config .ruff.toml .` in publish.py
+# stage 3 parsed shell as Python (188 errors). Without the line ruff still lints every Python file it discovers.
 
 [lint]
 select = ["E", "F", "W", "I"]
