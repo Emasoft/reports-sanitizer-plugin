@@ -65,7 +65,7 @@ def test_c_json_shape_and_kinds(tmp_path: Path) -> None:
     doc = json.loads(res.stdout)
     assert set(doc) == {"mode", "files", "summary"}
     assert doc["mode"] == "scan"
-    assert doc["files"] == [{"path": str(f), "replacements": 3, "kinds": {"email": 1, "extra": 1, "token": 1}}]
+    assert doc["files"] == [{"path": str(f), "replacements": 3, "kinds": dict(email=1, extra=1, token=1)}]
     assert doc["summary"] == {"changed": 1, "replacements": 3, "skipped": 0, "errors": 0}
 
 
@@ -172,7 +172,7 @@ def test_h_no_value_is_ever_printed(tmp_path: Path, flags: list[str]) -> None:
     assert res.returncode == (3 if "--scan" in flags else 0)
     # Control: every layer fired, so the absence checks below can fail.
     if "--json" in flags:
-        assert json.loads(res.stdout)["files"][0]["kinds"] == {"email": 1, "extra": 1, "token": 1}
+        assert json.loads(res.stdout)["files"][0]["kinds"] == dict(email=1, extra=1, token=1)
     else:
         assert "(email, extra, token)" in res.stdout
     for value in (*VALUES, PYTHON_ONLY.split("@")[0]):

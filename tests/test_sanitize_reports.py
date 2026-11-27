@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import getpass
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -248,7 +249,11 @@ def test_bad_usage_exit_2(tmp_path: Path) -> None:
 
 def test_default_path_is_git_reports(tmp_path: Path) -> None:
     """With no PATH the script sanitizes <git toplevel>/reports."""
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
+    git = shutil.which("git")
+    if git is None:
+        pytest.fail("git is not on PATH")
+    subprocess.run([git, "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "reports").mkdir()
     f = tmp_path / "reports" / "r.md"
     f.write_text(f"/opt/proj/a {HOME}/b\n")
@@ -264,5 +269,9 @@ def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:
     (d / "a.md").write_text("\n".join(f"key = {s}" for s in FAKE_SECRETS) + "\npassword=hunter2hunter2\n")
     (d / "b.pem").write_text("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n")
     assert run(str(d)).returncode == 0
-    res = subprocess.run(["gitleaks", "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False)
+    # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
+    gitleaks = shutil.which("gitleaks")
+    if gitleaks is None:
+        pytest.fail("gitleaks is not on PATH")
+    res = subprocess.run([gitleaks, "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stdout + res.stderr

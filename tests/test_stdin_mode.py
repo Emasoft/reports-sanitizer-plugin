@@ -80,7 +80,7 @@ def test_f_json_accepted_with_dry_run_and_scan(tmp_path: Path) -> None:
         assert res.returncode == code, res.stderr
         doc = json.loads(res.stdout)
         assert doc["mode"] == flag.lstrip("-")
-        assert doc["files"] == [{"path": "<stdin>", "replacements": 2, "kinds": {"email": 1, "token": 1}}]
+        assert doc["files"] == [{"path": "<stdin>", "replacements": 2, "kinds": dict(email=1, token=1)}]
         assert doc["summary"] == {"changed": 1, "replacements": 2, "skipped": 0, "errors": 0}
         assert SHIELD_ONLY.encode() not in res.stdout
 

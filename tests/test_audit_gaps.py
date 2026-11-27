@@ -44,7 +44,7 @@ def test_a_docker_hub_tokens_are_hidden(tmp_path: Path) -> None:
     f.write_text(f"personal {DCKR_PAT} and org {DCKR_OAT} end\n", encoding="utf-8")
     res = run("--dry-run", "--json", str(f))
     assert res.returncode == 0, res.stderr
-    assert json.loads(res.stdout)["files"][0]["kinds"] == {"token": 2}
+    assert json.loads(res.stdout)["files"][0]["kinds"] == dict(token=2)
     out = sanitize(tmp_path, f"personal {DCKR_PAT} and org {DCKR_OAT} end\n")
     assert out == "personal [REDACTED TOKEN] and org [REDACTED TOKEN] end\n"
 

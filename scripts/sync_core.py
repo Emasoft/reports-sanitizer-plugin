@@ -12,6 +12,7 @@
 import argparse
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -49,12 +50,16 @@ def check(janitor_root: Path) -> int:
 
 def pull(janitor_root: Path, commit: str) -> int:
     # WHY resolve first: the pin must record a full sha, never a branch name that moves.
-    full = subprocess.run(["git", "-C", str(janitor_root), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True).stdout.strip()
+    # WHY shutil.which: bandit B607 flags a bare program name; no git on PATH is a hard error, never a partial pull.
+    git = shutil.which("git")
+    if git is None:
+        sys.exit("sync_core: git is not on PATH")
+    full = subprocess.run([git, "-C", str(janitor_root), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True).stdout.strip()
     pins = {folder: load_pin(folder) for folder in PIN_FOLDERS}
     fetched: dict[Path, dict[str, bytes]] = {}
     for folder, pin in pins.items():
         fetched[folder] = {
-            rel: subprocess.run(["git", "-C", str(janitor_root), "show", f"{full}:{pin['path']}/{rel}"], check=True, capture_output=True).stdout
+            rel: subprocess.run([git, "-C", str(janitor_root), "show", f"{full}:{pin['path']}/{rel}"], check=True, capture_output=True).stdout
             for rel in pin["files"]
         }
     # WHY write only after every file of every pin was fetched: one failing git call must leave every pin folder untouched.

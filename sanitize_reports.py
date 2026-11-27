@@ -117,9 +117,13 @@ def cred_repl(m: re.Match[str]) -> str:
 
 
 def git_toplevel(directory: str) -> str | None:
+    # WHY shutil.which: bandit B607 flags a bare program name; no git on PATH returns None, as FileNotFoundError did.
+    git = shutil.which("git")
+    if git is None:
+        return None
     try:
         out = subprocess.run(
-            ["git", "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+            [git, "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
         )
     except FileNotFoundError:
         return None
@@ -148,10 +152,12 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
             users.add(u)
     if not hosts_override:
         names = [socket.gethostname()]
-        if sys.platform == "darwin":
+        # WHY shutil.which: bandit B607 flags a bare program name; a missing scutil skips the lookup, as FileNotFoundError did.
+        scutil = shutil.which("scutil") if sys.platform == "darwin" else None
+        if scutil is not None:
             for key in ("LocalHostName", "ComputerName"):
                 try:
-                    res = subprocess.run(["scutil", "--get", key], capture_output=True, text=True, timeout=5, check=False)
+                    res = subprocess.run([scutil, "--get", key], capture_output=True, text=True, timeout=5, check=False)
                 except (FileNotFoundError, subprocess.TimeoutExpired):
                     continue
                 if res.returncode == 0 and res.stdout.strip():
@@ -349,7 +355,9 @@ class Shield:
 
     def _request(self, request: dict[str, object]) -> tuple[str, dict[str, int]]:
         proc = self._start()
-        assert proc.stdin is not None and proc.stdout is not None
+        # WHY an explicit check, not assert: bandit B101 (CI Mega-Linter), and an assert is gone under python -O.
+        if proc.stdin is None or proc.stdout is None:
+            raise RuntimeError("bun bridge started without stdin/stdout pipes")
         try:
             proc.stdin.write(json.dumps(request) + "\n")
             proc.stdin.flush()
@@ -374,7 +382,8 @@ class Shield:
     def close(self) -> None:
         proc, self._proc = self._proc, None
         if proc is not None:
-            assert proc.stdin is not None and proc.stdout is not None
+            if proc.stdin is None or proc.stdout is None:
+                raise RuntimeError("bun bridge started without stdin/stdout pipes")
             try:
                 proc.stdin.close()
             except OSError:

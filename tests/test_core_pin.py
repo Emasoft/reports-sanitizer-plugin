@@ -96,7 +96,11 @@ def test_check_reports_a_missing_upstream_file(tmp_path: Path) -> None:
 
 
 def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, capture_output=True, text=True).stdout.strip()
+    # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
+    exe = shutil.which("git")
+    if exe is None:
+        pytest.fail("git is not on PATH")
+    return subprocess.run([exe, "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
 def test_pull_copies_the_pinned_files_from_a_commit_and_re_pins(tmp_path: Path) -> None:

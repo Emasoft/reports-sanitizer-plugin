@@ -62,7 +62,11 @@ def scan_email_findings(root: Path, passes: str) -> int:
     """Findings of the vendored scanner over root with the given passes (it needs bun and a findings file outside any git work tree)."""
     out = root.parent / f"findings-{passes}.jsonl"
     env = dict(os.environ, SHIELD_SCAN_VERSION="0.0.0")
-    res = subprocess.run(["bun", "run", str(SCAN), "--passes", passes, "--out", str(out), str(root)], capture_output=True, text=True, env=env, check=False)
+    # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.fail("bun is not on PATH")
+    res = subprocess.run([bun, "run", str(SCAN), "--passes", passes, "--out", str(out), str(root)], capture_output=True, text=True, env=env, check=False)
     assert res.returncode in (0, 1), res.stderr
     summary = json.loads(out.read_text(encoding="utf-8").splitlines()[-1])
     return int(summary["findings"])
