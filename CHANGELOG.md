@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.2] — 2026-11-27
+
+### Bug Fixes
+
+- **ci:** Check out the repo before notify-marketplace reads plugin.json (9c8530c)
 ## [0.1.1] — 2026-11-27
 
 ### Bug Fixes
@@ -84,6 +89,7 @@ All notable changes to this project will be documented in this file.
 - **core:** Re-pin the vendored secrets-shield core to janitor 4153503e; SHIELD_SCAN_VERSION (52500ea)
 - **reports:** Move tracked reports to docs/reports and ignore /reports/ for CPV --strict (a098d15)
 - **core:** Re-pin the vendored secrets-shield core to janitor e3f0db83e (3fd7f37)
+- Bump version to 0.1.1 (f429a6e)
 
 ### Refactor
 
