@@ -4,7 +4,7 @@ title: vendor secrets-shield-core v0.1.1 as one pinned directory
 column: dev
 status: tasked
 created: 2026-11-27T08:35:16+0100
-updated: 2026-11-27T08:54:45+0100
+updated: 2026-11-27T08:56:22+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -21,7 +21,7 @@ approval-datetime: 2026-11-27T08:35:16+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-27
 
-NEXT ACTION (2026-11-27 08:54): move, single pin, path sweep and cspell words are done; affected tests pass (pytest 112 in 7 files, bun tests/ts, sync_core --check 0). Issues filed: Emasoft/secrets-shield-core#1 (UBS warnings in core/known.ts) and #2 (offer of tests/ts/string-spans.test.ts) — do not file again. Next: commit by file name, comment the commit sha on #2, report commit and tests to the ai-maestro-janitor session, rerun the 3 bun timing tests at normal load. No push or publish without the owner.
+NEXT ACTION (2026-11-27 08:56): committed as 2ea8952 (not pushed); issues Emasoft/secrets-shield-core#1 and #2 filed (do not file again), sha commented on #2; commit and tests reported to the ai-maestro-janitor session. Open: rerun the 3 bun timing tests of vendor/secrets-shield-core at normal host load and file them on the core repo if they still fail; push and release wait for the owner.
 
 ## Owner order (verbatim, 2026-11-27)
 
@@ -48,11 +48,11 @@ NEXT ACTION (2026-11-27 08:54): move, single pin, path sweep and cspell words ar
 
 ## Acceptance checklist
 
-- [ ] vendor/secrets-shield-core equals git archive v0.1.1 plus UPSTREAM.json; sync_core.py --check exits 0
-- [ ] no live file names hooks/secret-shield or scripts/shield_scan (archived cards, old reports and past CHANGELOG entries excepted)
-- [ ] the affected pytest files pass and bun test passes in vendor/secrets-shield-core
+- [x] vendor/secrets-shield-core equals git archive v0.1.1 plus UPSTREAM.json; sync_core.py --check exits 0
+- [x] no live file names hooks/secret-shield or scripts/shield_scan (archived cards, old reports and past CHANGELOG entries excepted)
+- [x] the affected pytest files pass and bun test passes in vendor/secrets-shield-core
 - [ ] UBS, cspell and trufflehog pass on the files new to this repo
-- [ ] commit made and reported to the janitor session
+- [x] commit made and reported to the janitor session
 
 ## Approval log
 
