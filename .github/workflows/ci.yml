@@ -283,7 +283,8 @@ jobs:
           dir="${RUNNER_TEMP}/gitleaks"
           mkdir -p "$dir"
           archive="$dir/gitleaks.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_${asset}.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_${asset}.tar.gz"
           echo "${sha}  ${archive}" | shasum -a 256 -c -
           tar -xzf "$archive" -C "$dir" gitleaks
           echo "$dir" >> "$GITHUB_PATH"
