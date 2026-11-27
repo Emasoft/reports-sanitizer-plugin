@@ -31,6 +31,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+# WHY a timeout on the git call: a git that hangs (an index lock, a stalled network filesystem) must stop the run with an
+# error, never wait forever. main turns the TimeoutExpired into its usual one-line error.
+GIT_TIMEOUT_S = 30
+
 NUL_PROBE = 8192
 Repl = str | Callable[[re.Match[str]], str]
 
@@ -123,7 +127,7 @@ def git_toplevel(directory: str) -> str | None:
         return None
     try:
         out = subprocess.run(
-            [git, "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+            [git, "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False, timeout=GIT_TIMEOUT_S
         )
     except FileNotFoundError:
         return None
@@ -330,6 +334,7 @@ class Shield:
             # stderr goes to DEVNULL on purpose: bun's stderr text can quote the text being scanned (a parse error prints its source
             # line), so copying it into a ShieldError message would print a value, which this tool promises never to do. Messages
             # carry bun's exit status instead.
+            # ubs:ignore -- Shield.close() stops and waits on this process; run_stdin and main both call it in a finally
             self._proc = subprocess.Popen(
                 [self._bun, "run", str(BRIDGE)],
                 cwd=BRIDGE.parent,
@@ -510,7 +515,13 @@ def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], term
             sys.stdout.buffer.flush()
         except OSError as e:
             # Point stdout at devnull so the interpreter's exit-time flush of the buffered bytes does not raise a second time.
-            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            # WHY close the opened descriptor: dup2 copies it onto stdout, and the original would otherwise stay open until exit.
+            # It stays open when os.open reused the stdout number itself (stdout was already closed): closing it would undo the dup2.
+            # ubs:ignore -- a raw descriptor, not a file object: it is closed right below, or kept when it became stdout itself
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+            if devnull != sys.stdout.fileno():
+                os.close(devnull)
             print(f"<stdout>: error: {e.strerror or type(e).__name__}", file=sys.stderr)
             return 1
     # In write mode stdout carries the text, so the report goes to stderr; --json is refused there (main), so it always lands on stdout.
@@ -595,7 +606,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.paths:
         targets = [Path(p) for p in args.paths]
     else:
-        top = git_toplevel(os.getcwd())
+        try:
+            top = git_toplevel(os.getcwd())
+        except subprocess.TimeoutExpired:
+            # WHY ap.error and not a traceback: the CLI reports every failure as one fixed line with a set exit status.
+            ap.error(f"git rev-parse --show-toplevel did not answer within {GIT_TIMEOUT_S} s")
         if top is None:
             ap.error("no PATH given and the current directory is not inside a git repository")
         targets = [Path(top) / "reports"]

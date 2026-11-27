@@ -11,6 +11,11 @@ from pathlib import Path
 
 import pytest
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
 
 # Fake values, assembled at runtime so no scanner flags this test file itself. One value per layer of the tool.
@@ -26,7 +31,7 @@ def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedPr
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_clean_file_exits_0(tmp_path: Path) -> None:

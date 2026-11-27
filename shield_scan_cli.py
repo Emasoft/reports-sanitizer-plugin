@@ -87,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     env["SHIELD_SCAN_VERSION"] = version
     # cwd=ROOT keeps bun out of the scanned folder (see anchor_args); stdio is inherited because scan.ts prints the summary line and the
     # findings file path on stdout and its fixed error text on stderr, and both must reach the caller as they are.
+    # ubs:ignore -- no outer timeout on purpose: scan.ts limits each file itself (runLimitMs), and a whole-tree scan has no fixed length
     code = subprocess.run([bun, str(SCAN), *anchor_args(args, os.getcwd())], env=env, cwd=ROOT, check=False).returncode
     # A child killed by a signal has a negative status; sys.exit would turn -9 into 247, so report it the way a shell does.
     return code if code >= 0 else 128 - code

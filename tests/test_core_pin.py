@@ -9,6 +9,11 @@ from pathlib import Path
 
 import pytest
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / "hooks" / "secret-shield"
 SCAN = ROOT / "scripts" / "shield_scan"
@@ -24,7 +29,7 @@ def pinned(folder: Path = CORE) -> dict[str, str]:
 
 
 def run_check(janitor_root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(SYNC), "--check", str(janitor_root)], check=False, capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(SYNC), "--check", str(janitor_root)], check=False, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True)
 
 
 def fake_janitor(tmp_path: Path) -> Path:
@@ -100,7 +105,7 @@ def git(repo: Path, *args: str) -> str:
     exe = shutil.which("git")
     if exe is None:
         pytest.fail("git is not on PATH")
-    return subprocess.run([exe, "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run([exe, "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True).stdout.strip()
 
 
 def test_pull_copies_the_pinned_files_from_a_commit_and_re_pins(tmp_path: Path) -> None:
@@ -115,7 +120,7 @@ def test_pull_copies_the_pinned_files_from_a_commit_and_re_pins(tmp_path: Path) 
     git(janitor, "commit", "-q", "-m", "fake janitor")
     sha = git(janitor, "rev-parse", "HEAD")
     project = fake_project(tmp_path)
-    result = subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(janitor), "--commit", "HEAD"], check=False, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(janitor), "--commit", "HEAD"], check=False, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert (project / "hooks" / "secret-shield" / "patterns.ts").read_bytes() == changed_core
     assert (project / "scripts" / "shield_scan" / "vault.ts").read_bytes() == changed_scan
@@ -139,7 +144,7 @@ def test_pull_of_an_unknown_commit_fails_and_leaves_every_pin_folder_untouched(t
     git(janitor, "commit", "-q", "-m", "fake janitor")
     project = fake_project(tmp_path)
     before = {folder: (project / folder.relative_to(ROOT) / "UPSTREAM.json").read_bytes() for folder in FOLDERS}
-    result = subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(janitor), "--commit", "0" * 40], check=False, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(janitor), "--commit", "0" * 40], check=False, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True)
     assert result.returncode != 0
     for folder, content in before.items():
         target = project / folder.relative_to(ROOT)

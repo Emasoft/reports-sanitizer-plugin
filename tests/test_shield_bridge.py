@@ -11,6 +11,11 @@ from pathlib import Path
 
 import pytest
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "sanitize_reports.py"
 BRIDGE = ROOT / "shield_bridge.ts"
@@ -33,7 +38,7 @@ def run_script(script: Path, *args: str, cwd: Path | None = None, env: dict[str,
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, cwd=cwd, env=e, check=False)
+    return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, cwd=cwd, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def run(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -43,7 +48,7 @@ def run(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) 
 def bridge(stdin: str) -> subprocess.CompletedProcess[str]:
     bun = shutil.which("bun")
     assert bun is not None
-    return subprocess.run([bun, "run", str(BRIDGE)], input=stdin, capture_output=True, text=True, cwd=ROOT, check=False)
+    return subprocess.run([bun, "run", str(BRIDGE)], input=stdin, capture_output=True, text=True, cwd=ROOT, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 @pytest.mark.parametrize("family", sorted(FAMILIES))
@@ -150,7 +155,7 @@ def test_h_bunfig_in_cwd_is_not_loaded(tmp_path: Path) -> None:
     # Control: the same bridge started from this directory does run the preload, so the setup can trigger.
     bun = shutil.which("bun")
     assert bun is not None
-    subprocess.run([bun, "run", str(BRIDGE)], input="", capture_output=True, text=True, cwd=tmp_path, check=False)
+    subprocess.run([bun, "run", str(BRIDGE)], input="", capture_output=True, text=True, cwd=tmp_path, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert pwned.exists()
     pwned.unlink()
     f = tmp_path / "report.md"

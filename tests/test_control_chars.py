@@ -8,6 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
 _SPEC = importlib.util.spec_from_file_location("sanitize_reports_under_test", SCRIPT)
 assert _SPEC is not None and _SPEC.loader is not None
@@ -26,7 +31,7 @@ def run(*args: str, stdin: bytes, cwd: Path) -> subprocess.CompletedProcess[byte
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_ansi_sequences_are_removed() -> None:

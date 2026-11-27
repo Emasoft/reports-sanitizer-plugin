@@ -8,6 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
 
 # Fake values, assembled at runtime so no scanner flags this test file itself.
@@ -21,7 +26,7 @@ def run(*args: str, stdin: bytes, cwd: Path | None = None) -> subprocess.Complet
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_write_mode_redacts_stdout_and_reports_on_stderr(tmp_path: Path) -> None:
@@ -157,7 +162,7 @@ def test_m_shield_failure_exits_4_with_empty_stdout(tmp_path: Path) -> None:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e["PATH"] = str(bindir)
-    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=FINDING_TEXT.encode(), capture_output=True, env=e, cwd=tmp_path, check=False)
+    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=FINDING_TEXT.encode(), capture_output=True, env=e, cwd=tmp_path, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 4
     assert res.stdout == b""
     assert b"shield core failed" in res.stderr
@@ -169,7 +174,7 @@ def test_n_missing_bun_exits_4_with_empty_stdout(tmp_path: Path) -> None:
     bindir.mkdir()
     e = dict(os.environ)
     e["PATH"] = str(bindir)
-    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=FINDING_TEXT.encode(), capture_output=True, env=e, cwd=tmp_path, check=False)
+    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=FINDING_TEXT.encode(), capture_output=True, env=e, cwd=tmp_path, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 4
     assert res.stdout == b""
     assert b"bun" in res.stderr

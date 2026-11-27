@@ -17,6 +17,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# WHY a timeout on every git call: a git that hangs (an index lock, a stalled filesystem) must stop the sync with an error,
+# never wait forever. The TimeoutExpired surfaces the same way a failing git call already does under check=True.
+GIT_TIMEOUT_S = 60
+
 ROOT = Path(__file__).resolve().parent.parent
 # WHY a list of pin folders: the secret-shield core and the shield_scan scanner are two upstream folders, each with its own
 # UPSTREAM.json. --check compares each pin's recorded hashes with the janitor working tree, and --pull moves them all to one commit so the
@@ -54,12 +58,12 @@ def pull(janitor_root: Path, commit: str) -> int:
     git = shutil.which("git")
     if git is None:
         sys.exit("sync_core: git is not on PATH")
-    full = subprocess.run([git, "-C", str(janitor_root), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True).stdout.strip()
+    full = subprocess.run([git, "-C", str(janitor_root), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True, timeout=GIT_TIMEOUT_S).stdout.strip()
     pins = {folder: load_pin(folder) for folder in PIN_FOLDERS}
     fetched: dict[Path, dict[str, bytes]] = {}
     for folder, pin in pins.items():
         fetched[folder] = {
-            rel: subprocess.run([git, "-C", str(janitor_root), "show", f"{full}:{pin['path']}/{rel}"], check=True, capture_output=True).stdout
+            rel: subprocess.run([git, "-C", str(janitor_root), "show", f"{full}:{pin['path']}/{rel}"], check=True, capture_output=True, timeout=GIT_TIMEOUT_S).stdout
             for rel in pin["files"]
         }
     # WHY write only after every file of every pin was fetched: one failing git call must leave every pin folder untouched.

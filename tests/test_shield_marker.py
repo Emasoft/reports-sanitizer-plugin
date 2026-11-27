@@ -18,6 +18,11 @@ SCAN = ROOT / "scripts" / "shield_scan" / "scan.ts"
 sys.path.insert(0, str(ROOT))
 from sanitize_reports import LEGACY_KINDS, MARKER_SPAN, SHIELD_MARKER_SOURCE
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 # Fake values, assembled at runtime so no scanner flags this test file itself.
 UUIDS = ("3f2a9c1e-7b4d-4e8a-9c3b-5d6e7f8a9b0c", "00000000-1111-4222-8333-444455556666")
 # Every kind label the tool maps (LEGACY_KINDS lists every kind the core can emit), so no real kind name can reach a rule inside a marker.
@@ -31,7 +36,7 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_markers_get_zero_replacements(tmp_path: Path) -> None:
@@ -66,7 +71,7 @@ def scan_email_findings(root: Path, passes: str) -> int:
     bun = shutil.which("bun")
     if bun is None:
         pytest.fail("bun is not on PATH")
-    res = subprocess.run([bun, "run", str(SCAN), "--passes", passes, "--out", str(out), str(root)], capture_output=True, text=True, env=env, check=False)
+    res = subprocess.run([bun, "run", str(SCAN), "--passes", passes, "--out", str(out), str(root)], capture_output=True, text=True, env=env, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode in (0, 1), res.stderr
     summary = json.loads(out.read_text(encoding="utf-8").splitlines()[-1])
     return int(summary["findings"])

@@ -13,6 +13,11 @@ from types import ModuleType
 
 import pytest
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
 
 
@@ -52,6 +57,7 @@ def test_stdin_run_labels_the_synthetic_user_and_host() -> None:
         capture_output=True,
         env=env,
         check=False,
+        timeout=SUBPROCESS_TIMEOUT_S,
     )
     assert res.returncode == 0, res.stderr
     assert res.stdout == b"USER at HOST"
@@ -82,6 +88,7 @@ def test_a_name_the_tool_would_drop_is_bad_usage_and_is_never_echoed(flag: str, 
         capture_output=True,
         env=env,
         check=False,
+        timeout=SUBPROCESS_TIMEOUT_S,
     )
     assert res.returncode == 2, res.stderr
     assert res.stdout == b""
@@ -106,6 +113,7 @@ def test_a_bad_extra_env_entry_is_bad_usage_and_is_never_echoed(value: str, reas
         capture_output=True,
         env=env,
         check=False,
+        timeout=SUBPROCESS_TIMEOUT_S,
     )
     assert res.returncode == 2, res.stderr
     assert res.stdout == b""
@@ -117,7 +125,7 @@ def test_blank_and_empty_extra_env_entries_are_skipped() -> None:
     env = dict(os.environ)
     env.pop("CLAUDE_PROJECT_DIR", None)
     env["SANITIZE_REPORTS_EXTRA"] = "otherterm, ,,"
-    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=b"an otherterm here", capture_output=True, env=env, check=False)
+    res = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=b"an otherterm here", capture_output=True, env=env, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stderr
     assert res.stdout == b"an [REDACTED] here"
 
@@ -133,6 +141,7 @@ def test_padded_valid_names_run_with_the_stripped_values() -> None:
         capture_output=True,
         env=env,
         check=False,
+        timeout=SUBPROCESS_TIMEOUT_S,
     )
     assert res.returncode == 0, res.stderr
     assert res.stdout == b"USER at HOST"

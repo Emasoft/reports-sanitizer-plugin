@@ -13,6 +13,11 @@ from pathlib import Path
 
 import pytest
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "shield_scan_cli.py"
 
@@ -27,7 +32,7 @@ def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedPr
     e = dict(os.environ)
     e.pop("SHIELD_SCAN_VERSION", None)  # the wrapper must set it, so a value from the caller must not help
     e.update(env or {})
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def tree(tmp_path: Path, text: str) -> Path:
@@ -83,7 +88,7 @@ def test_a_copy_without_scan_ts_exits_2(tmp_path: Path) -> None:
     """A copy of the wrapper with no scripts/shield_scan/scan.ts beside it exits 2 with its own message, not 4."""
     copy = tmp_path / "shield_scan_cli.py"
     shutil.copy(SCRIPT, copy)
-    res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False)
+    res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 2
     assert res.stdout == ""
     assert "the scanner is missing" in res.stderr
@@ -96,7 +101,7 @@ def test_an_unreadable_pyproject_exits_2_not_1(tmp_path: Path) -> None:
     shutil.copy(SCRIPT, copy)
     (tmp_path / "scripts" / "shield_scan").mkdir(parents=True)
     (tmp_path / "scripts" / "shield_scan" / "scan.ts").write_text("", encoding="utf-8")
-    res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False)
+    res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 2
     assert res.stdout == ""
     assert "cannot read the project version" in res.stderr
@@ -109,7 +114,7 @@ def test_a_symlink_install_finds_the_repo(tmp_path: Path) -> None:
     link.parent.mkdir()
     link.symlink_to(SCRIPT)
     root = tree(tmp_path, "nothing secret here\n")
-    res = subprocess.run([str(link), "--out", str(tmp_path / "out.jsonl"), str(root)], capture_output=True, text=True, check=False)
+    res = subprocess.run([str(link), "--out", str(tmp_path / "out.jsonl"), str(root)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stderr
     expected = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     assert summary(res)["plugin_version"] == expected
@@ -124,7 +129,7 @@ def test_a_bunfig_preload_in_the_scanned_folder_does_not_run(tmp_path: Path) -> 
     (evil / "pwn.ts").write_text(f"require(\"fs\").writeFileSync({json.dumps(str(marker))}, \"x\")\n", encoding="utf-8")
     (evil / "bunfig.toml").write_text("preload = [\"./pwn.ts\"]\n", encoding="utf-8")
     e = {k: v for k, v in os.environ.items() if k != "SHIELD_SCAN_VERSION"}
-    res = subprocess.run([sys.executable, str(SCRIPT), "--out", str(tmp_path / "out.jsonl")], capture_output=True, text=True, env=e, cwd=evil, check=False)
+    res = subprocess.run([sys.executable, str(SCRIPT), "--out", str(tmp_path / "out.jsonl")], capture_output=True, text=True, env=e, cwd=evil, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stderr
     assert summary(res)["files_scanned"] == 2  # the default root is the working folder: both files of the tree were read
     assert not marker.exists()
@@ -135,7 +140,7 @@ def test_relative_root_and_out_mean_the_callers_folder(tmp_path: Path) -> None:
     """A relative root and a relative --out are taken against the folder the command was run from, not the repo folder."""
     tree(tmp_path, "nothing secret here\n")
     e = {k: v for k, v in os.environ.items() if k != "SHIELD_SCAN_VERSION"}
-    res = subprocess.run([sys.executable, str(SCRIPT), "--out", "rel-out.jsonl", "tree"], capture_output=True, text=True, env=e, cwd=tmp_path, check=False)
+    res = subprocess.run([sys.executable, str(SCRIPT), "--out", "rel-out.jsonl", "tree"], capture_output=True, text=True, env=e, cwd=tmp_path, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stderr
     assert (tmp_path / "rel-out.jsonl").is_file()
 

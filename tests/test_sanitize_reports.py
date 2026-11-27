@@ -12,6 +12,11 @@ from pathlib import Path
 
 import pytest
 
+# WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
+# whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
+# keeps its own copy because the tests are standalone modules with no shared helper module.
+SUBPROCESS_TIMEOUT_S = 300
+
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
 HOME = os.path.expanduser("~")
 USER = getpass.getuser()
@@ -40,7 +45,7 @@ def run(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) 
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd, env=e, check=False)
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def sanitize(tmp_path: Path, content: str, *args: str, env: dict[str, str] | None = None) -> str:
@@ -254,7 +259,7 @@ def test_default_path_is_git_reports(tmp_path: Path) -> None:
     git = shutil.which("git")
     if git is None:
         pytest.fail("git is not on PATH")
-    subprocess.run([git, "init", "-q", str(tmp_path)], check=True)
+    subprocess.run([git, "init", "-q", str(tmp_path)], check=True, timeout=SUBPROCESS_TIMEOUT_S)
     (tmp_path / "reports").mkdir()
     f = tmp_path / "reports" / "r.md"
     f.write_text(f"/opt/proj/a {HOME}/b\n")
@@ -274,5 +279,5 @@ def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:
     gitleaks = shutil.which("gitleaks")
     if gitleaks is None:
         pytest.fail("gitleaks is not on PATH")
-    res = subprocess.run([gitleaks, "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False)
+    res = subprocess.run([gitleaks, "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stdout + res.stderr
