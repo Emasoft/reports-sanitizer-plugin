@@ -58,7 +58,7 @@ def test_a_pem_private_key(tmp_path: Path) -> None:
     assert out == "before\n[REDACTED PRIVATE KEY]\nafter\n"
 
 
-# WHY ids: pytest writes test ids to .pytest_cache/v/cache/nodeids; with the fake secrets as ids, trivy (CI-parity preflight, run after the tests) reports them as leaked tokens.
+# WHY ids: pytest writes every test id into .pytest_cache; with the fake secrets as ids, trivy (CI-parity preflight, run after the tests) reports them as leaked tokens.
 @pytest.mark.parametrize("secret", FAKE_SECRETS, ids=[f"fake-{i}" for i in range(len(FAKE_SECRETS))])
 def test_b_tokens(tmp_path: Path, secret: str) -> None:
     """Rule b: every known token shape becomes [REDACTED TOKEN]."""
