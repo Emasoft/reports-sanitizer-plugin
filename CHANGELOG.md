@@ -1,0 +1,97 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [0.1.1] — 2026-11-27
+
+### Bug Fixes
+
+- **cli:** Count unreadable directories as file errors (TRDD-ZADXHV6W) (ddc7a50)
+- **bearer:** The Bearer rule stops at a line break; re-pin core to janitor e05a7f19 (TRDD-L1I0FP5T) (27671e3)
+- **paths:** Re-pin the core to janitor 09d5d5e6, a home after } or ) is hidden again (TRDD-L1I0FP5T) (aec2cf5)
+- **paths:** Re-pin the core to janitor 5edc66b3, a long path in JSON text is hidden again (TRDD-L1I0FP5T) (ef2a78f)
+- **core:** Drop baseUrl from core/tsconfig.json, which tsc 7 refuses (TRDD-L1I0FP5T) (e3ba831)
+- **sanitize:** Term rules never rewrite inside a shield or janitor marker (TRDD-RMZBXBU1) (3b3cb85)
+- **plugin:** Clear the CPV --strict lint and path findings; install bun in CI (04f7b0e)
+- **secrets:** Write three fake test values and two kind ids so trufflehog does not read them as tokens (ffae450)
+- **lint:** Stop ruff from parsing the POSIX-sh pre-push hook as Python (CPV#272) (ae80b4e)
+- **ci:** Clear the bandit and cspell CI-parity gates; install gitleaks in the test jobs (326f581)
+- **ci:** Fetch gitleaks over https only, URL on its own line (6f7b7f8)
+- **tests:** Neutral ids for the fake-token cases; two cspell words (1d484f3)
+
+### Documentation
+
+- **card:** ZADXHV6W STATE records increments 1-3 (TRDD-ZADXHV6W) (b56aba3)
+- **card:** ZADXHV6W STATE records increments 4-5b; README and spec name the Windows inner-space rule (TRDD-ZADXHV6W) (878bcdf)
+- **card:** ZADXHV6W records the swap and its evidence (TRDD-ZADXHV6W) (28851b3)
+- **card:** Close ZADXHV6W - merged shield core is live in main (TRDD-ZADXHV6W) (224c7da)
+- **cli:** Say why --project-root is still accepted (TRDD-L1I0FP5T) (58668bf)
+- **cards:** Plan the vendoring of the janitor secrets-shield scanner (TRDD-S9Y7FUSR) (bc614ab)
+- **cards:** Record decision D2, the scanner version from the environment (TRDD-S9Y7FUSR) (b32d96e)
+- **cards:** Record the landed commits of TRDD-B2V8X1U8 and TRDD-UJNN6NN1 (568ab6e)
+- **cards:** Archive UJNN6NN1, B2V8X1U8 and KCU6MPCK; add HFJT8QHV and the parity report (TRDD-S9Y7FUSR) (21c510d)
+- **cards:** Close RMZBXBU1, IJ9C8MBE and MQBHELFC (TRDD-S9Y7FUSR) (a6ba2fb)
+- **reports:** CPV agent publish status for the reports-sanitizer plugin (84d4e76)
+- **reports:** Refresh the CPV agent publish status after the final-tree checks (ace0017)
+- **reports:** Cite the --strict run on the current tree (validate-6) (f169228)
+- **reports:** Record the publish.py trufflehog gate as the second blocker (c2bbd16)
+- **reports:** State how each trufflehog finding was judged (88ecd47)
+- **reports:** The trufflehog gate blocker is resolved; only CPV#285 remains (4c1c4ea)
+- **cards:** Rewrite two example home paths in archived card ZADXHV6W (CPV#285) (fa4def2)
+- **reports:** CPV#285 resolved; publish blocked by the ruff/pre-push canon defect (CPV#272) (b38547c)
+- **tests:** Reword the ids comment (cspell) (562a10b)
+
+### Features
+
+- Sanitize-reports, a script that redacts secrets, paths and identity in report folders (d6fe6d2)
+- **core:** Vendor the janitor secret shield core, pinned by hash (TRDD-ZADXHV6W) (37ba5ec)
+- **shield:** Redact through the vendored secret shield core first (TRDD-ZADXHV6W) (bd2382e)
+- **cli:** --scan and --json, exit 3 on findings (TRDD-ZADXHV6W) (077a894)
+- Opt-in redaction groups pii, windows-home, ssh-login (TRDD-ZADXHV6W) (2f9c74c)
+- Hide Docker Hub tokens, Maven XML passwords, npmrc authTokens; full Windows names with spaces (TRDD-ZADXHV6W) (54ce571)
+- **core:** Re-pin the shield core to janitor 9dcaa0a3; drop three Python rules it now covers (fb4320d)
+- **cli:** Add --stdin filter mode (TRDD-CZ490G83) (70217f5)
+- **paths:** Mask only the home prefix, keep every other path as written (TRDD-L1I0FP5T) (8039916)
+- **cli:** Remove the --project-root flag (TRDD-L1I0FP5T) (8d7b2a6)
+- **core:** Re-pin the shared rule core to janitor 49a9d171 (TRDD-L1I0FP5T) (953ec92)
+- **paths:** Home paths go through the shield core redactHome; Windows homes always on (TRDD-L1I0FP5T) (6dd9a74)
+- **identity:** --user and --host replace the detected names; a name it would drop is bad usage (TRDD-L1I0FP5T) (37a685b)
+- **identity:** --extra and SANITIZE_REPORTS_EXTRA fail fast too, through one predicate (TRDD-L1I0FP5T) (6b4a6aa)
+- **core:** Re-pin to janitor 2b72f4f6 and pin the DRIVE_START guard with a bun-run timing test (TRDD-L1I0FP5T) (bdcfc10)
+- **core:** Re-pin to janitor b58bd206 (TRDD-L1I0FP5T) (12837bb)
+- **core:** Re-pin to janitor b2217fc6, vendoring the card pass (TRDD-L1I0FP5T) (85bda98)
+- **pii:** --group pii uses the shared core card rule through bridge op cards (TRDD-L1I0FP5T) (f2def51)
+- **cards:** The core card rule runs on every run; --group pii is retired (TRDD-L1I0FP5T) (1c5d0e5)
+- **core:** Re-pin to janitor f5f0e04a, vendoring the email pass (TRDD-L1I0FP5T) (5cd08ff)
+- **core:** Re-pin to janitor 988720bb, home.ts spaced-name hand loop (TRDD-L1I0FP5T) (ede330d)
+- **core:** Re-pin to janitor e870610e, vendoring the pass pipeline (TRDD-L1I0FP5T) (b8d9224)
+- **bridge:** Every op is one redactAll call, the pass order lives in the core (TRDD-L1I0FP5T) (1ab8670)
+- **core:** Re-pin to janitor 8b5fe69f, vendoring the email option and redactJsonLine (TRDD-L1I0FP5T) (1ad71fb)
+- **email:** The email rule is the shared core pass through bridge op email (TRDD-L1I0FP5T) (8eaa0b8)
+- **core:** Re-pin to janitor 507c5f7c, vendoring stringSpans and the json-line test (TRDD-UJNN6NN1) (4ae7fbf)
+- **scan:** Vendor the janitor scanner scripts/shield_scan at aac4efb4 under a second pin (TRDD-KCU6MPCK) (cac940d)
+- **shield-scan:** A shield-scan command runs the vendored scanner, never in the scanned folder (TRDD-IJ9C8MBE) (8ea5028)
+- **sanitize:** Neutralize terminal control and invisible characters (TRDD-G3MYQGZ3) (405fecc)
+- **plugin:** Add the reports-sanitizer plugin manifest and the sanitize-reports skill (dd60143)
+
+### Miscellaneous Tasks
+
+- MIT license and CODEOWNERS (16c9a12)
+- Dev project file and the merge plan card (TRDD-ZADXHV6W) (8764b3b)
+- **core:** Re-pin the vendored shield core to janitor 058979bf (TRDD-ZADXHV6W) (492aafe)
+- Ignore .trashcan and .janitor state (6edb531)
+- **pipeline:** Add the CPV canonical pipeline (standardize --fix) (bac2939)
+- **core:** Re-pin the vendored secrets-shield core to janitor 4153503e; SHIELD_SCAN_VERSION (52500ea)
+- **reports:** Move tracked reports to docs/reports and ignore /reports/ for CPV --strict (a098d15)
+- **core:** Re-pin the vendored secrets-shield core to janitor e3f0db83e (3fd7f37)
+
+### Refactor
+
+- **core:** Move the vendored shield core to hooks/secret-shield, the janitor layout (TRDD-B2V8X1U8) (cbb7bfc)
+
+### Testing
+
+- **core-pin:** Do not count macOS .DS_Store; ignore it in git (TRDD-ZADXHV6W) (2721071)
+- **core:** Vendor the pass pipeline tests from janitor e870610e (TRDD-L1I0FP5T) (053e17b)
+---
+*Generated by [git-cliff](https://git-cliff.org)*
