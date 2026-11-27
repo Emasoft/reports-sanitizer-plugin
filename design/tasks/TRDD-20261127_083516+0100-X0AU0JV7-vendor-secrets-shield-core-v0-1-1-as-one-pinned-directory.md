@@ -4,7 +4,7 @@ title: vendor secrets-shield-core v0.1.1 as one pinned directory
 column: dev
 status: tasked
 created: 2026-11-27T08:35:16+0100
-updated: 2026-11-27T08:56:22+0100
+updated: 2026-11-27T08:56:55+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -50,7 +50,7 @@ NEXT ACTION (2026-11-27 08:56): committed as 2ea8952 (not pushed); issues Emasof
 
 - [x] vendor/secrets-shield-core equals git archive v0.1.1 plus UPSTREAM.json; sync_core.py --check exits 0
 - [x] no live file names hooks/secret-shield or scripts/shield_scan (archived cards, old reports and past CHANGELOG entries excepted)
-- [x] the affected pytest files pass and bun test passes in vendor/secrets-shield-core
+- [ ] the affected pytest files pass and bun test passes in vendor/secrets-shield-core
 - [ ] UBS, cspell and trufflehog pass on the files new to this repo
 - [x] commit made and reported to the janitor session
 
