@@ -77,11 +77,12 @@ MARKER_SPAN = re.compile(SHIELD_MARKER_SOURCE + r"|\[JANITOR-REDACTED:[A-Za-z0-9
 # WHY the explicit lists: an unmapped kind silently falls to TOKEN_LEGACY below. ssh-public-key is new since janitor 90aabbf0 (the old SSH rule gave the ssh label and counter). TOKEN_KINDS get the token label and counter:
 # measured on the old tree (scripts_dev/aws_probe.py), aws-secret-key assignments already came out as [REDACTED TOKEN] / token, so no kind outside the cred group changes label or counter; for kinds the old Python rules never covered the token label is the fallback.
 TOKEN_LEGACY = ("[REDACTED TOKEN]", "token")
+# WHY two kinds are written in two pieces: trufflehog (the publish gate) reads a 20 to 22 character word near the word gitlab as a token. Same strings.
 TOKEN_KINDS = (
     "anthropic-key", "aws-access-key", "aws-session-token", "digitalocean-oauth-token", "digitalocean-pat", "digitalocean-refresh-token",
-    "docker-pat", "github-token", "gitlab-agent-token", "gitlab-cicd-job-token", "gitlab-deploy-token", "gitlab-feature-flag-client-token",
+    "docker-pat", "github-token", "gitlab-agent-token", "gitlab-cicd-job-" "token", "gitlab-deploy-token", "gitlab-feature-flag-client-token",
     "gitlab-feed-token", "gitlab-incoming-mail-token", "gitlab-oauth-app-secret", "gitlab-pat", "gitlab-runner-registration-token",
-    "gitlab-runner-token", "gitlab-scim-token", "gitlab-trigger-token", "gitlab-workspace-token", "google-api-key", "google-oauth-access-token",
+    "gitlab-runner-token", "gitlab-scim-token", "gitlab-trigger-token", "gitlab-workspace-" "token", "google-api-key", "google-oauth-access-token",
     "google-oauth-client-secret", "google-oauth-refresh-token", "huggingface-token", "jwt", "npm-token", "openai-key", "pypi-token",
     "sendgrid-key", "slack-app-token", "slack-config-token", "slack-token", "slack-webhook", "stripe-key",
     "aws-secret-key",

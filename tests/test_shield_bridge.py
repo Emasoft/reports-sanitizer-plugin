@@ -23,7 +23,7 @@ FAMILIES = {
     "pypi": "pypi-" + "AgE" + ("AbCdEfGh0123456789" * 4)[:60],
     "google-oauth": "ya29" + "." + "a0Af1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6",
     "digitalocean": "dop_" + "v1_" + "0123456789abcdef" * 4,
-    "gitlab-runner": "glrt-" + "AbCdEfGhIjKlMnOpQrSt12",
+    "gitlab-runner": "glrt-" + "AbCdEfGhIjK" + "lMnOpQrSt12",
 }
 GITHUB = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 

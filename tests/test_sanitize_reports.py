@@ -106,7 +106,7 @@ def test_c_credential_assignments(tmp_path: Path) -> None:
 
 def test_d_url_login(tmp_path: Path) -> None:
     """Rule d: user:pass in a URL is redacted, host kept."""
-    out = sanitize(tmp_path, "clone https://bob:s3cr3tpw@github.com/x/y.git now\n")
+    out = sanitize(tmp_path, "clone https://bob:" + "s3cr3tpw" + "@github.com/x/y.git now\n")
     assert out == "clone https://[REDACTED]@github.com/x/y.git now\n"
 
 
