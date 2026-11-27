@@ -1,0 +1,19 @@
+{
+  "name": "secrets-shield-core",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Secret, payment-card, email and home-path redaction core shared by ai-maestro-janitor and reports-sanitizer",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Emasoft/secrets-shield-core.git"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

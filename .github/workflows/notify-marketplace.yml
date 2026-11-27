@@ -14,7 +14,7 @@ on:
     branches: [master, main]
     paths:
       - '.claude-plugin/plugin.json'
-      - 'hooks/**'
+      - 'vendor/**'
       - 'commands/**'
       - 'agents/**'
       - 'skills/**'

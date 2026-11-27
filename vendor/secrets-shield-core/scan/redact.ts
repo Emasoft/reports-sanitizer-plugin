@@ -2,9 +2,9 @@
 // Flow of one file: planRedaction() cuts out the markers already in the text, runs the core passes on each stretch between them, and aligns each output with its input to recover the exact text every core marker replaced. sweepPlan() then replaces the copies of those values that no pass matched (R5). The worker plans a uuid for each distinct value (vaultEntries), then finalText() writes the new text with [REDACTED-BY-SECRET-SHIELD. Type: <kind>. ID: <uuid>] markers, restoreCheck() proves that the planned values put the original back before anything is written, and residualHits() runs the passes again over what lies between the markers of the final text. The vault rows are committed once, after every check of the file, right before the write (worker.ts).
 // A value never leaves this module except inside the plan it returns; nothing here prints or throws one. A text the alignment cannot explain gives plan null (the worker skips the file as align-error); it never throws.
 
-import { redactAll, type Pass } from '../../hooks/secret-shield/pipeline.ts'
-import { addHits, propagates, type Hits } from '../../hooks/secret-shield/patterns.ts'
-import { SHIELD_MARKER, shieldMarker } from '../../hooks/secret-shield/marker.ts'
+import { redactAll, type Pass } from '../core/pipeline.ts'
+import { addHits, propagates, type Hits } from '../core/patterns.ts'
+import { SHIELD_MARKER, shieldMarker } from '../core/marker.ts'
 import type { VaultEntry } from './vault.ts'
 
 // The core exports the grammar of its own marker `mark(kind)` = [JANITOR-REDACTED:<kind>] only as MARK_BODY, with no capture group, so it is rebuilt here with the kind captured; the unit test pins the two against each other.

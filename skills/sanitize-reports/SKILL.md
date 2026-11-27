@@ -10,9 +10,9 @@ description: Redacts secrets, API tokens, credentials, emails, home paths, the a
 This plugin ships two commands that cost no model tokens:
 
 - `sanitize_reports.py` rewrites text files in place, replacing secrets, tokens, credential values, emails, payment card numbers, the home prefix of paths, the account name, the host name and terminal control or invisible characters with markers. Matched values are never printed.
-- `shield_scan_cli.py` runs the vendored secrets-shield folder scanner (`scripts/shield_scan/scan.ts`).
+- `shield_scan_cli.py` runs the vendored secrets-shield folder scanner (`vendor/secrets-shield-core/scan/scan.ts`).
 
-Both use the same secrets-shield engine as ai-maestro-janitor, vendored under `hooks/secret-shield/` and pinned by `UPSTREAM.json`. It is a backstop, not a gate: it matches shapes, not meaning.
+Both use the same secrets-shield engine as ai-maestro-janitor, vendored from Emasoft/secrets-shield-core under `vendor/secrets-shield-core/` and pinned by `UPSTREAM.json`. It is a backstop, not a gate: it matches shapes, not meaning.
 
 ## Prerequisites
 
@@ -27,7 +27,7 @@ Both use the same secrets-shield engine as ai-maestro-janitor, vendored under `h
 4. Filter a stream: `<command> | uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" --stdin > out.txt`. The redacted text goes to stdout, the report to stderr. `--stdin` takes no path.
 5. Machine-readable report: add `--json` (counts and kinds only, never a value). Not allowed with `--stdin` in write mode.
 6. Options: `--dry-run` (report, write nothing), `--extra TERM` (repeatable, extra terms to hide), `--user NAME` and `--host NAME` (replace the detected account and host names), `--group ssh-login` (opt-in: hide the user of `user@host` on ssh/scp/rsync lines). `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
-7. Scan a folder for secrets: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" [scan.ts options] [root]`. With no root it scans the current folder; `--out PATH` must be outside any git work tree. Options are documented in the header of `scripts/shield_scan/scan.ts`.
+7. Scan a folder for secrets: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" [scan.ts options] [root]`. With no root it scans the current folder; `--out PATH` must be outside any git work tree. Options are documented in the header of `vendor/secrets-shield-core/scan/scan.ts`.
 8. Review what matters by hand before publishing: the script cannot see secrets without a recognisable shape.
 
 ## Output
@@ -60,4 +60,4 @@ uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" /path/to/project
 ## Resources
 
 - `${CLAUDE_PLUGIN_ROOT}/README.md`: full list of what is redacted and what is not.
-- `${CLAUDE_PLUGIN_ROOT}/hooks/secret-shield/KNOWN-MISSES.md`: shapes the shield engine does not catch.
+- `${CLAUDE_PLUGIN_ROOT}/vendor/secrets-shield-core/KNOWN-MISSES.md`: shapes the shield engine does not catch.

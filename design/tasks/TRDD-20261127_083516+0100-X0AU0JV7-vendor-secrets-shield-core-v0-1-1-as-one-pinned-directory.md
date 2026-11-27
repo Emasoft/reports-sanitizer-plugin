@@ -4,7 +4,7 @@ title: vendor secrets-shield-core v0.1.1 as one pinned directory
 column: dev
 status: tasked
 created: 2026-11-27T08:35:16+0100
-updated: 2026-11-27T08:35:16+0100
+updated: 2026-11-27T08:54:45+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -21,7 +21,7 @@ approval-datetime: 2026-11-27T08:35:16+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-27
 
-NEXT ACTION: move hooks/secret-shield and scripts/shield_scan into vendor/secrets-shield-core (git mv), make that directory equal git archive v0.1.1 of Emasoft/secrets-shield-core, repoint sync_core.py and the path references, run the gates, commit, report to the janitor session. No push or publish without the owner.
+NEXT ACTION (2026-11-27 08:54): move, single pin, path sweep and cspell words are done; affected tests pass (pytest 112 in 7 files, bun tests/ts, sync_core --check 0). Issues filed: Emasoft/secrets-shield-core#1 (UBS warnings in core/known.ts) and #2 (offer of tests/ts/string-spans.test.ts) — do not file again. Next: commit by file name, comment the commit sha on #2, report commit and tests to the ai-maestro-janitor session, rerun the 3 bun timing tests at normal load. No push or publish without the owner.
 
 ## Owner order (verbatim, 2026-11-27)
 
@@ -43,6 +43,8 @@ NEXT ACTION: move hooks/secret-shield and scripts/shield_scan into vendor/secret
 - D3: tests/string-spans.test.ts is this repo's own test, not upstream; it moves to tests/ts/string-spans.test.ts with its imports pointed at the vendor path and bun:test. No gate runs the bun core tests; it runs by hand, and it is offered upstream as an issue.
 - D4: the scan summary field core_sha256 changes (known.ts joins core/, register.ts leaves); no test pins its value, so the new value is expected.
 - D5: the hash equality claim rests on a sha256 comparison of every file (2026-11-27): engine files identical; scan/jsonl.ts, redact.ts, scan.ts, worker.ts and tests/jsonl.test.ts differ only in the import paths and the core folder path.
+- D6: the pin is the folder minus .DS_Store (Finder metadata) and node_modules (output of a bun install run by hand); sync_core.py --pull never deletes them and test_core_pin.py does not count them. --pull writes plain files (no modes, no symlinks); every entry of v0.1.1 is mode 100644 (git ls-tree, checked 2026-11-27).
+- D7: gates on the files new to this repo (2026-11-27): trufflehog clean; cspell learned Corasick, wxyz, ababababab, bunx; UBS 0 critical and 10 warnings, all non-null assertions in core/known.ts (pinned, imported by no runtime file), reported upstream instead of edited; bun test in the vendor folder 1351 pass, 3 fail, all three timing bounds (url-password-walk x2, patterns 1 MB jwt) run at host load average 162 on 14 cores.
 
 ## Acceptance checklist
 

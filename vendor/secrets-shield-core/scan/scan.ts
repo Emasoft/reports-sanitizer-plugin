@@ -15,13 +15,13 @@ import { cpus, homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { isPass, PASS_ORDER, type Pass } from '../../hooks/secret-shield/pipeline.ts'
+import { isPass, PASS_ORDER, type Pass } from '../core/pipeline.ts'
 import { findGitTop, newStats, noteSkip, SKIP_REASONS, walkFiles, type FileItem, type SetStats, type SkipReason } from './fileset.ts'
 import { HOME_KIND, WRITE_SKIP_REASONS, type RedactJob, type RedactReply, type WriteSkipReason } from './redact.ts'
 
 const MB = 1048576
 const HERE = dirname(fileURLToPath(import.meta.url))
-const PLUGIN_ROOT = resolve(HERE, '..', '..')
+const PLUGIN_ROOT = resolve(HERE, '..')
 const WORKER = join(HERE, 'worker.ts')
 // The skip reason of a text file over --max-large-mb (spec R8): a record of the findings file, counted in files_not_scanned.
 const NOT_SCANNED = 'not-scanned-too-large'
@@ -159,7 +159,7 @@ function insideWorkTree(outFile: string): boolean {
 
 // sha256 over the files of the shield core (hooks/secret-shield/*.ts and rules/*.ts) in sorted order of relative path; per file: the relative path, a NUL byte, the bytes, a NUL byte.
 function coreSha256(): string {
-  const core = join(PLUGIN_ROOT, 'hooks', 'secret-shield')
+  const core = join(PLUGIN_ROOT, 'core')
   const rels = [...readdirSync(core).filter((name) => name.endsWith('.ts')), ...readdirSync(join(core, 'rules')).filter((name) => name.endsWith('.ts')).map((name) => `rules/${name}`)]
   rels.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
   const hash = createHash('sha256')

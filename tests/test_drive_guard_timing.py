@@ -1,4 +1,4 @@
-"""Timing test of the DRIVE_START drive-letter guard of hooks/secret-shield/home.ts, run through the real bridge in standalone bun, no mocks."""
+"""Timing test of the DRIVE_START drive-letter guard of vendor/secrets-shield-core/core/home.ts, run through the real bridge in standalone bun, no mocks."""
 
 from __future__ import annotations
 

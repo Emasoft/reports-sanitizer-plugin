@@ -74,7 +74,7 @@ BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
 # Spans the term rules must never rewrite: the secret-shield marker and the janitor marker. WHY: restore parses a shield marker and a changed Type or ID breaks it (TRDD-RMZBXBU1); the term rules run after the sentinels are restored, so PROTECT does not cover them.
-# The shield part MUST stay equal to SHIELD_MARKER in hooks/secret-shield/marker.ts:9 (UUID_V4 at marker.ts:6); tests/test_shield_marker.py compares the two.
+# The shield part MUST stay equal to SHIELD_MARKER in vendor/secrets-shield-core/core/marker.ts:9 (UUID_V4 at marker.ts:6); tests/test_shield_marker.py compares the two.
 SHIELD_MARKER_SOURCE = r"\[REDACTED-BY-SECRET-SHIELD\. Type: [A-Za-z0-9_-]+\. ID: [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\]"
 MARKER_SPAN = re.compile(SHIELD_MARKER_SOURCE + r"|\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]")
 # Shield kind -> (label shown in the output, counter name). Every kind the core can emit is listed (TRDD-L1I0FP5T step B2).
@@ -201,9 +201,9 @@ class Rules(NamedTuple):
 GROUPS = ("ssh-login",)
 # Opt-in groups (--group NAME), off by default; ssh-login is the only one. It runs as a Python rule after the shield and before the rules above; its marker
 # ([REDACTED]@) is never re-matched by those rules or by the shield email op: cred_repl skips it and the core email pass does not read it as an address (tests/test_groups.py pins it).
-# WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (hooks/secret-shield/cards.ts), reached through the shield bridge op "cards"
+# WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (vendor/secrets-shield-core/core/cards.ts), reached through the shield bridge op "cards"
 # (Shield.redact always sends that op). One rule on one code path: two copies of the card rule would drift apart. The shared rule hides LESS than the former Python
-# rule by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible (hooks/secret-shield/KNOWN-MISSES.md lists the misses).
+# rule by design: a bare 17 to 19 digit run with no card word before it, or a grouping that is not a standard card grouping, stays visible (vendor/secrets-shield-core/KNOWN-MISSES.md lists the misses).
 # --group pii is rejected by the argparse choices (exit 2), like the retired windows-home group (tests/test_groups.py pins both).
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
@@ -573,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=GROUPS,
         help="enable an opt-in redaction group, repeatable, off by default: ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays); "
         "payment card numbers are always hidden by the shared shield core rule, with no flag; it hides LESS than the former Python rule by design: a bare 17 to 19 digit run "
-        "with no card word before it, or a non-standard grouping, stays visible (hooks/secret-shield/KNOWN-MISSES.md lists the misses); --group pii is retired and exits 2",
+        "with no card word before it, or a non-standard grouping, stays visible (vendor/secrets-shield-core/KNOWN-MISSES.md lists the misses); --group pii is retired and exits 2",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
     args = ap.parse_args(argv)

@@ -2,8 +2,8 @@
 // Flow of one line that parses as JSON: the core markers already in it get a per-run nonce kind, redactJsonLine hides what it finds in each decoded string, the other marker passes (cards, email) run on each decoded string (never inside a marker), and in each string token that changed the decoded texts are aligned (alignStretches) to find what each marker replaced; each replaced stretch is mapped back to its ENCODED substring of the original token. A maximal run of consecutive lines that do not parse as JSON goes through planRedaction as one plain text.
 // A value never leaves this module except inside the plan it returns: an error or a cause name never holds a value or a line of text. The plan is null when any line cannot be planned, and the stats count every cause over every line.
 
-import { redactAll, type Pass } from '../../hooks/secret-shield/pipeline.ts'
-import { addHits, redactJsonLine, stringSpans, type Hits } from '../../hooks/secret-shield/patterns.ts'
+import { redactAll, type Pass } from '../core/pipeline.ts'
+import { addHits, redactJsonLine, stringSpans, type Hits } from '../core/patterns.ts'
 import { alignStretches, CORE_MARKER, cutMarkers, HOME_ONLY, markerFreeHits, planRedaction, SHIELD_MARKER, withoutHome, type Part, type Plan, type Stretch } from './redact.ts'
 
 /** Why a line cannot be planned. One name per mechanism, so a dry run says what to design a fallback for. */

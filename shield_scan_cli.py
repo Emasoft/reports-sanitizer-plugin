@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shield-scan: runs the vendored secrets-shield scanner (scripts/shield_scan/scan.ts) under bun.
+"""shield-scan: runs the vendored secrets-shield scanner (vendor/secrets-shield-core/scan/scan.ts) under bun.
 
 Every argument goes to scan.ts untouched and the exit code is its own: 0 clean, 1 findings, 2 usage or fatal error, 3 incomplete scan.
 Exit 4 is this wrapper only: bun is not on PATH (the same code sanitize-reports uses for a missing shield runtime).
@@ -16,7 +16,7 @@ from pathlib import Path
 
 # WHY resolve(): a symlink install (ln -s .../shield_scan_cli.py ~/.local/bin/shield-scan) must still find the repo, its pyproject.toml and scan.ts.
 ROOT = Path(__file__).resolve().parent
-SCAN = ROOT / "scripts" / "shield_scan" / "scan.ts"
+SCAN = ROOT / "vendor" / "secrets-shield-core" / "scan" / "scan.ts"
 PYPROJECT = ROOT / "pyproject.toml"
 
 
@@ -26,7 +26,7 @@ def project_version() -> str:
     # WHY not SECRETS_SHIELD_SCAN_VERSION: janitor a98fc716 renamed it, the CPV rule CRED_ENV_READ blocks env names that contain SECRET.
     return str(tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"])
 
-# Options of scan.ts that take a value (its parseArgs, pinned in scripts/shield_scan/UPSTREAM.json); only --out and the root are paths.
+# Options of scan.ts that take a value (its parseArgs, pinned in vendor/secrets-shield-core/UPSTREAM.json); only --out and the root are paths.
 VALUE_FLAGS = {
     "--passes", "--jobs", "--out", "--max-file-mb", "--max-large-mb", "--file-timeout-base", "--file-timeout-per-mb", "--min-age-minutes",
 }

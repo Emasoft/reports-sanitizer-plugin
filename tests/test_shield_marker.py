@@ -14,7 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "sanitize_reports.py"
-SCAN = ROOT / "scripts" / "shield_scan" / "scan.ts"
+SCAN = ROOT / "vendor" / "secrets-shield-core" / "scan" / "scan.ts"
 sys.path.insert(0, str(ROOT))
 from sanitize_reports import LEGACY_KINDS, MARKER_SPAN, SHIELD_MARKER_SOURCE
 
@@ -106,9 +106,9 @@ def test_d_term_rules_leave_markers_alone(tmp_path: Path, flag: str, term: str, 
     assert f.read_text(encoding="utf-8") == f"{shield} {label} {janitor}\n"
 
 def test_e_marker_pattern_equals_marker_ts() -> None:
-    """The Python shield-marker pattern is the same pattern as SHIELD_MARKER in hooks/secret-shield/marker.ts (it must stay equal: the term-rule guard relies on it), and it matches a marker built from that source."""
-    # WHY marker.ts and not scripts/shield_scan/redact.ts: since janitor 4153503e the marker grammar lives in the core and redact.ts imports it.
-    src = (ROOT / "hooks" / "secret-shield" / "marker.ts").read_text(encoding="utf-8")
+    """The Python shield-marker pattern is the same pattern as SHIELD_MARKER in vendor/secrets-shield-core/core/marker.ts (it must stay equal: the term-rule guard relies on it), and it matches a marker built from that source."""
+    # WHY marker.ts and not vendor/secrets-shield-core/scan/redact.ts: since janitor 4153503e the marker grammar lives in the core and redact.ts imports it.
+    src = (ROOT / "vendor" / "secrets-shield-core" / "core" / "marker.ts").read_text(encoding="utf-8")
     uuid_line = next(line for line in src.splitlines() if line.startswith("export const UUID_V4 = String.raw`"))
     marker_line = next(line for line in src.splitlines() if line.startswith("export const SHIELD_MARKER = String.raw`"))
     uuid_src = uuid_line.split("`")[1]

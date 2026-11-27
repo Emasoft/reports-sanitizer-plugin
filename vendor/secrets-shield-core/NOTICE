@@ -16,7 +16,13 @@ under the MIT licence in LICENSE. The janitor's modifications are recorded in TR
 - `pipeline.ts` is a janitor addition: the one entry point that runs the core passes (secrets, payment cards, email, home paths) in their fixed order over a chosen set of them, and `tests/pipeline.test.ts` tests it.
 - The slash command is renamed to /janitor-secret-shield.
 
-A future upstream sync is a manual merge. The sed file at `reports_dev/secret-shield/upstream-sync.sed.txt` covers only the marker rename.
+A future upstream sync is a manual merge.
+
+## Extraction
+
+Extracted from Emasoft/ai-maestro-janitor at commit 4153503e (v3.9.9). The janitor's hooks/secret-shield became core/ and its scripts/shield_scan became scan/; the only edits are the import paths and the core folder path in scan/scan.ts that the new layout requires.
+
+Not included: the janitor's mod registration (register.ts) and its host-bound tests stay in ai-maestro-janitor. The tests are core/tests/shield.test.ts and core/tests/json-text.test.ts, whose tests need the mod host.
 
 ## Rules taken from other projects
 

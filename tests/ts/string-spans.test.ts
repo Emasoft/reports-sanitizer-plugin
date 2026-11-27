@@ -1,7 +1,7 @@
-// WHY an own file (not pinned): the pinned json-line test reaches stringSpans only through redactJsonLine, so this file calls stringSpans directly.
-import { describe, expect, test } from "claude-code/testing"
+// WHY an own file (not pinned, offered upstream to Emasoft/secrets-shield-core): the pinned json-line test reaches stringSpans only through redactJsonLine, so this file calls stringSpans directly. No gate runs it; run it by hand with: bun test tests/ts
+import { describe, expect, test } from "bun:test"
 
-import { stringSpans } from "../patterns"
+import { stringSpans } from "../../vendor/secrets-shield-core/core/patterns.ts"
 
 describe("stringSpans", () => {
   test("an escaped quote does not end a string token", () => {

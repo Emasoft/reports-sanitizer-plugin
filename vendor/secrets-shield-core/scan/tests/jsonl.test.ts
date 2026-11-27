@@ -2,7 +2,7 @@
 // Every secret below is an obviously fake string built from fragments at run time (no whole secret literal sits in this file), and no home folder is named: the home list is empty.
 
 import { describe, expect, test } from 'bun:test'
-import { redactAll, type Pass } from '../../../hooks/secret-shield/pipeline.ts'
+import { redactAll, type Pass } from '../../core/pipeline.ts'
 import { brokenLines, jsonlHits, newNonce, planJsonl, skipReasonOf, type LineHit } from '../jsonl.ts'
 import { finalText, finalTextAligned, planRedaction, restoreCheck, SHIELD_MARKER, shieldMarker, sweepPlan, vaultEntries, type Plan } from '../redact.ts'
 

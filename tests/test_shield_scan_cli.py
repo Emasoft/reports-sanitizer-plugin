@@ -85,7 +85,7 @@ def test_no_bun_on_path_exits_4(tmp_path: Path) -> None:
 
 
 def test_a_copy_without_scan_ts_exits_2(tmp_path: Path) -> None:
-    """A copy of the wrapper with no scripts/shield_scan/scan.ts beside it exits 2 with its own message, not 4."""
+    """A copy of the wrapper with no vendor/secrets-shield-core/scan/scan.ts beside it exits 2 with its own message, not 4."""
     copy = tmp_path / "shield_scan_cli.py"
     shutil.copy(SCRIPT, copy)
     res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
@@ -99,8 +99,8 @@ def test_an_unreadable_pyproject_exits_2_not_1(tmp_path: Path) -> None:
     """With no pyproject.toml beside the wrapper it exits 2 with a fixed message: a traceback would exit 1, which means findings."""
     copy = tmp_path / "shield_scan_cli.py"
     shutil.copy(SCRIPT, copy)
-    (tmp_path / "scripts" / "shield_scan").mkdir(parents=True)
-    (tmp_path / "scripts" / "shield_scan" / "scan.ts").write_text("", encoding="utf-8")
+    (tmp_path / "vendor" / "secrets-shield-core" / "scan").mkdir(parents=True)
+    (tmp_path / "vendor" / "secrets-shield-core" / "scan" / "scan.ts").write_text("", encoding="utf-8")
     res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 2
     assert res.stdout == ""
