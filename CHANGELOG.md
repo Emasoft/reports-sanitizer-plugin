@@ -2,11 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.3] — 2026-11-27
+
+### Bug Fixes
+
+- Bound subprocess waits and close the leaked devnull descriptor (UBS findings) (fa5c3fd)
+
+### Documentation
+
+- **reports:** CPV agent final report for the reports-sanitizer 0.1.2 publish (2efd961)
+- **reports:** Clear the two markdownlint nits that blocked the 0.1.3 publish (d984ea5)
+
+### Miscellaneous Tasks
+
+- **cspell:** Learn ctcompare and shutil for the UBS verdict report (416e135)
 ## [0.1.2] — 2026-11-27
 
 ### Bug Fixes
 
 - **ci:** Check out the repo before notify-marketplace reads plugin.json (9c8530c)
+
+### Miscellaneous Tasks
+
+- Bump version to 0.1.2 (3e0d50c)
 ## [0.1.1] — 2026-11-27
 
 ### Bug Fixes
