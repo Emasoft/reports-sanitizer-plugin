@@ -1,7 +1,7 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "hooks/secret-shield",
-  "commit": "4153503e721821702290d10a253cd2a0cbd295f9",
+  "commit": "e3f0db83eb4ae95ff8f8d023421ba4bd0858129c",
   "files": {
     "KNOWN-MISSES.md": "b76a75bc4753760ee431c628cb2452fb4bcc74fe4bcd4563bca78f7a2c9aeb54",
     "home.ts": "390f9f7a7ff2a36ca216f5f9e109a3fc5a30e66deff9ac401cacad6ce760ff00",
@@ -12,7 +12,7 @@
     "tests/email.test.ts": "7aca6e451dde4f9449f1d9dc919a7dedad78508ef3389b329ed38092548e2af1",
     "LICENSE": "e0c3e47d1089ea209e135856ead263ecfe3d10a5187bd9db34194722c3038ade",
     "NOTICE": "c55d0a4754577d0e1d8dc85a3aa3acb18fab490b35e26d633090cc3e46b62ea8",
-    "patterns.ts": "e9aa555d02be26ba981c4865c1a8c42c4be07cec09713bead77f67b84311fdb9",
+    "patterns.ts": "834a9e28e237a49d7cf9b6705687217b18bf501f0b7f9adc333a6fe384d24296",
     "pipeline.ts": "94244676749f15c2c82dd815436ba4ec3019d98ab7c1f425c62aecf65f173b79",
     "redact_bridge.ts": "a7638112410f250b9e3f37f335ed18152cea1036918dc61faf4f0d10e2fa68b1",
     "register.ts": "1be984805d14948a01e5ebf85d8e8848fb18e3f2bb787547f1c4a6d91126a13c",
@@ -20,7 +20,7 @@
     "rows.ts": "254111cec7898cfa3211209a26b9bee46caf1bc9a56764a78de123d34b59eb62",
     "rules/ai.ts": "5e234a95089362a00367a5c1930acf52bddfe6a4d44c026e3b945892a85a66e1",
     "rules/cloud.ts": "39623e7d83ce73ad05ef0869542c6455ee4b037112a1ce8ab2fa4574029480cb",
-    "rules/code-hosts.ts": "6389c6650262bebcf542d156c30e767a6524eec1ea1653569bf4336d066d9f60",
+    "rules/code-hosts.ts": "ad20dfa69799d9f5d329bc4acbc45530d3c633c4c146d7192b52a7332aeaa3b0",
     "rules/dev-services.ts": "ad5c15cd1c564c5799af92a96595d46c5ea18b6c87d729d2e131d52be3b97053",
     "rules/key-material.ts": "aa6d6745f347177cbe29ca728078a400c61572cf39a7b961539fa5c923603bfc",
     "rules/messaging-payments.ts": "5df6fa9ec77a8e5c665bdd57980b23198d2191ae673779dbede2a63bb46ca592",
@@ -32,7 +32,7 @@
     "tests/load/probe.load.ts": "36bfe3569b9437a254eb2fe75dfa37c41d34d09104dab5fc2529e2168991bcd4",
     "tests/load/timing.ts": "0522340468c3f4f51821984d78ab2884eeea94b14b26baa95cff8357b52570c7",
     "tests/over-bound-json.test.ts": "f6b887c4b125a6eef5be43bec20813f6225c8a508006e16affb3e13b7e0863d9",
-    "tests/patterns.test.ts": "4610cb7064356b59a50451267c1099a85f805dafddc671b7970eba80c2b68d6b",
+    "tests/patterns.test.ts": "83b117def516044124935fb104a640aaea9ca393fbc1edd2e038936355b83527",
     "tests/pipeline.test.ts": "6c6bf6d58aeaaef8e0c0708202737de15255d514fe5a1c32de847191bd46a28e",
     "tests/url-password-walk.test.ts": "88876e5183cc1af3b52b7d9c4e2c17a0d0956885325bc2c2f93733bcf786b721"
   }

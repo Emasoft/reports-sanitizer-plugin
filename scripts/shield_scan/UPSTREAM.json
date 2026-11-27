@@ -1,7 +1,7 @@
 {
   "source": "Emasoft/ai-maestro-janitor",
   "path": "scripts/shield_scan",
-  "commit": "4153503e721821702290d10a253cd2a0cbd295f9",
+  "commit": "e3f0db83eb4ae95ff8f8d023421ba4bd0858129c",
   "files": {
     "fileset.ts": "bae166ac837d309d8033d188cf54f0ebe66ec4aa1062e9c01e9469797f4f8a81",
     "jsonl.ts": "b7f8b9e88c09054989f8aa5c3cb4c0e32ce9050e5b4d59615d8582313b3480bc",
