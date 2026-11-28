@@ -4,7 +4,7 @@ title: fix the CPV validation and security findings before the v0.1.4 publish
 column: dev
 status: tasked
 created: 2026-11-28T05:28:14+0100
-updated: 2026-11-28T06:40:40+0100
+updated: 2026-11-28T07:10:09+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -52,3 +52,4 @@ In scope: every finding above in this repo. Out of scope here: core issues Emaso
 - D4: upstream CPV issues filed instead of editing canon or suppressing: Emasoft/claude-plugins-validation#287 (semgrep MINOR in canon publish.py) and #288 (tirith scans gitignored folders, schema 5 not parsed).
 - D5: core issues Emasoft/secrets-shield-core#1 and #2 stay unassigned until the janitor session's install decision.
 - D6 (owner, 2026-11-28, verbatim): "so, fix all issues and publish the plugin new version". This overrides the janitor session's hold for the plugin side: sync_core.py keeps --check only, --pull is removed (clears RC-164); the core repo stays untouched and the shared install mechanism stays with the janitor session. The janitor's untracked proposal cards in design/proposals/ are committed as they are, because publish.py stage 2 needs a clean tree and design/ is tracked.
+- D7 (2026-11-28, CPV session): CPV#293 ships in v5.29.0 (ci-preflight's checkov and trivy will scan a tracked-files copy). Consumers pick it up only by changing the literal pin @v5.23.2 to @v5.29.0 by hand in publish.py stages 5 and 8; no re-standardize. #288 (tirith) is not in that release. The CPV session will message when v5.29.0 is tagged.
