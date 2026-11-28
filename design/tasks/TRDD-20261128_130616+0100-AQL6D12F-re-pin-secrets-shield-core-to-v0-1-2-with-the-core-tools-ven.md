@@ -4,7 +4,7 @@ title: re-pin secrets-shield-core to v0.1.2 with the core tools/vendor_into.py
 column: dev
 status: tasked
 created: 2026-11-28T13:06:16+0100
-updated: 2026-11-28T13:14:42+0100
+updated: 2026-11-28T15:19:51+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -21,7 +21,7 @@ approval-datetime: 2026-11-28T13:06:16+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-28
 
-2026-11-28 13:20: core commits da963f1..52f5c35 made and tag v0.1.2 created on 52f5c35, all local; NOT pushed: the gh token in the keyring returns HTTP 401, the owner must re-authenticate (gh auth refresh -h github.com). Here: re-pinned at 52f5c35 (57dd65d), then at tag v0.1.2 (aad815c, tag field only); gates on 57dd65d all passed (sync_core --check 0, test_core_pin 5 passed, trufflehog 0, CPV strict 0 blocking 5 warnings, ci-preflight PARITY-CLEAN 12/12). NEXT: after re-auth push core main and v0.1.2, close core issues #1 #2 #3 with a comment each, tell the janitor session; publishing this plugin waits for the owner (D5).
+2026-11-28 15:00: gh re-authenticated; core main pushed (73c9e99..52f5c35) and tag v0.1.2 pushed; core issues #1 #2 #3 closed with a comment each; pre-existing tsc errors filed as core#4. Earlier, 13:20: core commits da963f1..52f5c35 made and tag v0.1.2 created on 52f5c35, all local; NOT pushed: the gh token in the keyring returns HTTP 401, the owner must re-authenticate (gh auth refresh -h github.com). Here: re-pinned at 52f5c35 (57dd65d), then at tag v0.1.2 (aad815c, tag field only); gates on 57dd65d all passed (sync_core --check 0, test_core_pin 5 passed, trufflehog 0, CPV strict 0 blocking 5 warnings, ci-preflight PARITY-CLEAN 12/12). NEXT: tell the janitor session that v0.1.2 and tools/vendor_into.py are out; publishing this plugin waits for the owner (D5).
 
 ## Approval log
 
@@ -44,4 +44,4 @@ Context: the proposal it answered was: build tools/vendor_into.py in Emasoft/sec
 
 - [x] vendor/secrets-shield-core equals core tag v0.1.2 plus UPSTREAM.json; sync_core.py --check exits 0 against the core checkout
 - [x] CPV cpv-remote-validate plugin . --strict and ci-preflight pass on the re-pinned tree
-- [ ] core issues #1, #2 and #3 closed after the tag is pushed
+- [x] core issues #1, #2 and #3 closed after the tag is pushed
