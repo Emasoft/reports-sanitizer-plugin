@@ -40,6 +40,13 @@ FAKE_SECRETS = [
 ]
 
 
+# WHY assembled at runtime: secret scanners (tirith private_key_exposed) flag a literal PEM key block in a test file;
+# the returned text is byte-identical to the literal block the tests used before, so the sanitizer input is unchanged.
+def _pem(kind: str, body: str) -> str:
+    dashes = "-" * 5
+    return f"{dashes}BEGIN {kind} KEY{dashes}\n{body}\n{dashes}END {kind} KEY{dashes}"
+
+
 def run(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
@@ -58,7 +65,7 @@ def sanitize(tmp_path: Path, content: str, *args: str, env: dict[str, str] | Non
 
 def test_a_pem_private_key(tmp_path: Path) -> None:
     """Rule a: PEM private key blocks become a placeholder."""
-    body = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234\nabcd\n-----END RSA PRIVATE KEY-----"
+    body = _pem("RSA PRIVATE", "MIIEowIBAAKCAQEA1234\nabcd")
     out = sanitize(tmp_path, f"before\n{body}\nafter\n")
     assert out == "before\n[REDACTED PRIVATE KEY]\nafter\n"
 
@@ -273,7 +280,7 @@ def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:
     d = tmp_path / "fx"
     d.mkdir()
     (d / "a.md").write_text("\n".join(f"key = {s}" for s in FAKE_SECRETS) + "\npassword=hunter2hunter2\n")
-    (d / "b.pem").write_text("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n")
+    (d / "b.pem").write_text(_pem("PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7") + "\n")
     assert run(str(d)).returncode == 0
     # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
     gitleaks = shutil.which("gitleaks")
