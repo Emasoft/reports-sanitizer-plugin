@@ -45,13 +45,15 @@ jobs:
     env:
       HAS_MARKETPLACE_PAT: ${{ secrets.MARKETPLACE_PAT != '' }}
     steps:
-      # WHY: "Get plugin info" reads .claude-plugin/plugin.json from the workspace, so the repo must be checked
-      # out first; without this step the v0.1.1 run failed with "plugin.json not found". Same pin as ci.yml,
-      # persist-credentials false (zizmor artipacked).
+      # The "Get plugin info" step reads .claude-plugin/plugin.json from the workspace, which is
+      # EMPTY without a checkout — the first run failed with "plugin.json not found"
+      # (issue #286). Gated like the other steps so a repo without the secret still
+      # no-ops cleanly.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        if: env.HAS_MARKETPLACE_PAT == 'true'
         with:
+          # zizmor artipacked: don't persist the token in .git/config (issue #151).
           persist-credentials: false
-
       - name: Check marketplace secret
         # Always runs. When the PAT is missing, emit a friendly notice and let
         # the gated steps below skip — the job still ends green. When present,

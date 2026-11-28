@@ -29,8 +29,9 @@ ENABLE_LINTERS:
 # #257 item 5: NO FILTER_REGEX_EXCLUDE. Everything git-tracked is linted, no exceptions.
 # The old list (dev dirs, .claude/, .tldr/, test fixtures) excluded content that
 # plugins DO track (e.g. .claude/project/memory/, fixture files). Untracked paths
-# need no entry: CI lints a clean checkout (gitignored dev/report dirs never exist
-# there), and IGNORE_GITIGNORED_FILES defaults to true (megalinter docs/configuration.md:
+# need no entry: CI lints a clean checkout (gitignored dev dirs such as reports_dev/
+# never exist there; tracked reports/ IS linted), and IGNORE_GITIGNORED_FILES defaults
+# to true (megalinter docs/configuration.md:
 # "MegaLinter will skip files ignored by git using .gitignore file").
 
 # #254: PYTHON_RUFF and PYTHON_BANDIT read CPV-authored config files that sit at the

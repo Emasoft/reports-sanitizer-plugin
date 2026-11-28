@@ -2,9 +2,9 @@
 # (ruff discovers .ruff.toml) and CI's Mega-Linter (PYTHON_RUFF_CONFIG_FILE).
 # Do not edit: the canonical-pipeline drift check compares this file byte for byte.
 line-length = 120
-# WHY no extend-include of git-hooks/pre-push here (local deviation from canon, upstream CPV#272): the canonical
-# gen_pre_push_hook writes that hook as a POSIX sh script, so `ruff check --config .ruff.toml .` in publish.py
-# stage 3 parsed shell as Python (188 errors). Without the line ruff still lints every Python file it discovers.
+# The canonical git hooks are POSIX shell (#!/usr/bin/env sh), not Python, so ruff
+# must not parse them: adding git-hooks/pre-push to ruff's file set made
+# `ruff check --config .ruff.toml .` fail on the sh hook (issue #272).
 
 [lint]
 select = ["E", "F", "W", "I"]

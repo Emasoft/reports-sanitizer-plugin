@@ -1,6 +1,19 @@
 # report-sanitizer
 
+<!--BADGES-START-->
+![version](https://img.shields.io/badge/version-0.1.3-blue)
+<!--BADGES-END-->
+
 `sanitize-reports` redacts paths, secrets, emails and identity terms in text report files, in place, with a plain script (no LLM tokens). Use it as a backstop over `reports/` folders.
+
+## Installation
+
+```text
+/plugin marketplace add Emasoft/emasoft-plugins
+/plugin install reports-sanitizer@emasoft-plugins
+```
+
+The plugin needs [bun](https://bun.sh) on PATH for the TypeScript engine.
 
 ## Usage
 
