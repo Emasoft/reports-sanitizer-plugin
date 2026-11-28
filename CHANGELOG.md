@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.1] — 2026-11-28
+
+### Documentation
+
+- Close TRDD-URPQJEEF, v0.2.0 released (6985c1d)
+- Add TRDD-AQL6D12F (re-pin secrets-shield-core to v0.1.2) and the janitor card N2NIFU9C (ec97dbb)
+- Record the v0.1.2 tag, the re-pin commits and the push blocker on TRDD-AQL6D12F (2a1b5fc)
+- TRDD-AQL6D12F core v0.1.2 pushed, core issues #1-#3 closed, box 3 ticked (d259cf2)
+- Close TRDD-AQL6D12F, core v0.1.2 out and the janitor session told (bdf0b0e)
+- TRDD-X0AU0JV7 shipped in v0.2.0, box 3 still open on UBS findings (4dbbaaa)
+- TRDD-X0AU0JV7 mark the 2026-11-27 STATE text as history (7b0962b)
+- TRDD-X0AU0JV7 record the UBS result on the vendored v0.1.2 core, box 3 open (b544c5f)
+- Close TRDD-X0AU0JV7 with its UBS box struck, and keep the janitor proposal 0IK68M4Y (7708b05)
+
+### Miscellaneous Tasks
+
+- **cspell:** Learn untick, from the CHANGELOG entry of 6b1c5c8 (9863316)
+- **core:** Re-pin vendor/secrets-shield-core to core 52f5c35 with the core's vendor_into.py (TRDD-AQL6D12F) (57dd65d)
+- **core:** Pin vendor/secrets-shield-core to tag v0.1.2 (TRDD-AQL6D12F) (aad815c)
 ## [0.2.0] — 2026-11-28
 
 ### Bug Fixes
@@ -40,6 +59,7 @@ All notable changes to this project will be documented in this file.
 - Ignore the private file classes .env.*, id_rsa*, *.pem, *.key, *.log (TRDD-URPQJEEF) (ffb5471)
 - **ci:** Pin CPV to v5.29.0 in publish.py, ci.yml and release.yml (TRDD-URPQJEEF) (dbb5a39)
 - **ci:** Pin CPV to v5.29.1 in publish.py, ci.yml and release.yml (TRDD-URPQJEEF) (c269dce)
+- Bump version to 0.2.0 (14be5c5)
 
 ### Refactor
 
