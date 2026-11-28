@@ -1,10 +1,10 @@
 ---
 trdd-id: URPQJEEF
 title: fix the CPV validation and security findings before the v0.1.4 publish
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-11-28T05:28:14+0100
-updated: 2026-11-28T09:22:37+0100
+updated: 2026-11-28T10:44:10+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-28T05:28:14+0100
+implementation-commits: [90d820b, ffb5471, afbc72f, 9cf6c34, 139033b, afc95bf, dbb5a39, c269dce, 14be5c5]
 ---
 
 # fix the CPV validation and security findings before the v0.1.4 publish
@@ -26,6 +27,7 @@ NEXT ACTION (2026-11-28 07:10): stage 5 (remote CPV v5.23.2) passes 0 blocking; 
 ## Approval log
 
 - 2026-11-28T05:28:14+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-28T10:44:10+0100 — COMPLETE by main-agent@report-sanitizer. archived as complete (from column dev).
 
 ## Owner order (verbatim, 2026-11-28)
 
@@ -54,3 +56,10 @@ In scope: every finding above in this repo. Out of scope here: core issues Emaso
 - D6 (owner, 2026-11-28, verbatim): "so, fix all issues and publish the plugin new version". This overrides the janitor session's hold for the plugin side: sync_core.py keeps --check only, --pull is removed (clears RC-164); the core repo stays untouched and the shared install mechanism stays with the janitor session. The janitor's untracked proposal cards in design/proposals/ are committed as they are, because publish.py stage 2 needs a clean tree and design/ is tracked.
 - D7 (2026-11-28, CPV session): CPV#293 ships in v5.29.0 (ci-preflight's checkov and trivy will scan a tracked-files copy). Consumers pick it up only by changing the literal pin @v5.23.2 to @v5.29.0 by hand; no re-standardize. Measured sites (2026-11-28): scripts/publish.py lines 795, 1635, 2015, 2085 and the docstring at 1995; .github/workflows/ci.yml 171 (comment) and 197; release.yml 67 (comment) and 95. The bump swaps the whole validator, so stages 5 and 8 and validate_plugin (drift) are measured again on v5.29.0 and may raise new findings. #288 (tirith) is not in that release. The CPV session will message when v5.29.0 is tagged.
 - D8 (2026-11-28): pins moved to v5.29.0 (dbb5a39). Stage 5 on v5.29.0: 0 blocking. Stage 8 on the working tree still fails: cspell reads gitignored scripts_dev/ (#293 covered only checkov and trivy) and shfmt checks the extensionless canon git-hooks/pre-push, which CI's Mega-Linter v8.8.0 never lints (0 shfmt lines in the last green CI log; hook unchanged since v0.1.3). Both are CPV defects, filed as Emasoft/claude-plugins-validation#296; the hook is not reformatted to please a check CI does not run. Publish waits for the CPV fix, per the owner's choice.
+
+## Acceptance checklist
+
+- [x] publish.py stage 5 (remote CPV v5.29.1 --strict): CRITICAL 0, MAJOR 0, MINOR 0, NIT 0, WARNING 5 (4 by design, notify vendor/** path)
+- [x] publish.py stage 8 ci-preflight: PARITY-CLEAN 12/12
+- [x] v0.2.0 released (tag v0.2.0, commit 14be5c5), CI, Notify Marketplace and Release green, install smoke clean, marketplace entry at 0.2.0
+- [x] upstream defects filed instead of suppressed: CPV #287 #288 #293 #296, core #3
