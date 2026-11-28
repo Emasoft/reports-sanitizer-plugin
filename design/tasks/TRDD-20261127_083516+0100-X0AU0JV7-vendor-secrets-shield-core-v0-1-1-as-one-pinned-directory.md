@@ -21,7 +21,7 @@ approval-datetime: 2026-11-27T08:35:16+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-27
 
-NEXT ACTION (2026-11-27 10:11): committed as 2ea8952 (not pushed); issues Emasoft/secrets-shield-core#1 and #2 filed (do not file again), sha commented on #2; commit and tests reported to the ai-maestro-janitor session. Timing rerun 2026-11-27 10:10: full bun test in vendor/secrets-shield-core ran 1354 tests, 0 fail, at host load 93 falling to 54; the 3 earlier failures ran at host load 160-200, so nothing is filed upstream. Open: push and release wait for the owner.
+NEXT ACTION (2026-11-27 10:11): committed as 2ea8952 (not pushed); issues Emasoft/secrets-shield-core#1 and #2 filed (do not file again), sha commented on #2; commit and tests reported to the ai-maestro-janitor session. Timing rerun 2026-11-27 10:10: full bun test in vendor/secrets-shield-core ran 1354 tests, 0 fail, at host load 93 falling to 54; the 3 earlier failures ran at host load 160-200, so nothing is filed upstream. 2026-11-28: 2ea8952 is on origin/main and in release v0.2.0; the re-pin to v0.1.2 was done under TRDD-AQL6D12F. Box 3 (UBS, cspell, trufflehog on the vendored files) stays open: UBS --fail-on-warning on vendor/secrets-shield-core at v0.1.2 exits 1; findings are being listed before the card can close.
 
 ## Owner order (verbatim, 2026-11-27)
 
