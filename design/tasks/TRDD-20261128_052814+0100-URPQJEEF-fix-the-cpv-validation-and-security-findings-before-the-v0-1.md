@@ -4,7 +4,7 @@ title: fix the CPV validation and security findings before the v0.1.4 publish
 column: dev
 status: tasked
 created: 2026-11-28T05:28:14+0100
-updated: 2026-11-28T05:30:06+0100
+updated: 2026-11-28T05:55:53+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -39,3 +39,11 @@ approval-datetime: 2026-11-28T05:28:14+0100
 ## Scope
 
 In scope: every finding above in this repo. Out of scope here: core issues Emasoft/secrets-shield-core#1 and #2 (the ai-maestro-janitor session is asked who takes them), janitor proposals IVP6QVRK, 51HQU30C and 7R6M6PLL (they clear by a publish or are janitor-side), TRDD-G3MYQGZ3 and TRDD-S9Y7FUSR (not assigned). Push and release wait for the owner.
+
+## Decisions
+
+- D1 (owner, 2026-11-28, AskUserQuestion answer verbatim): RC-164 -> "Move the writer to core (Recommended)": the plugin keeps only the read-only sync_core.py --check; the --pull writer moves to Emasoft/secrets-shield-core, writing into a consumer repo. ON HOLD: the ai-maestro-janitor session asked (2026-11-28) that neither the core repo nor this vendoring change until it compares install options (vendored copy plus core-side writer, plugin dependency, submodule, package) against CPV 5.28.0; one mechanism will serve both plugins (its TRDD-030OUBEO). If it picks another mechanism, take it back to the owner.
+- D2 (owner, 2026-11-28, verbatim): gitignore -> "Append all 5 (Recommended)"; committed as ffb5471.
+- D3: PEM fixtures devitalized by cpv-plugin-devitalizer-agent (90d820b); runtime strings equal the HEAD literals, checked by parsing the HEAD blob.
+- D4: upstream CPV issues filed instead of editing canon or suppressing: Emasoft/claude-plugins-validation#287 (semgrep MINOR in canon publish.py) and #288 (tirith scans gitignored folders, schema 5 not parsed).
+- D5: core issues Emasoft/secrets-shield-core#1 and #2 stay unassigned until the janitor session's install decision.
