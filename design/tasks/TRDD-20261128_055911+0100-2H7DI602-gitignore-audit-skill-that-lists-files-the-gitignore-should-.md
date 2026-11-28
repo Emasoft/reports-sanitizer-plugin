@@ -1,10 +1,10 @@
 ---
 trdd-id: 2H7DI602
 title: gitignore-audit skill that lists files the gitignore should cover and lets the user pick them by number
-column: todo
+column: dev
 status: tasked
 created: 2026-11-28T05:59:11+0100
-updated: 2026-11-28T05:59:24+0100
+updated: 2026-11-28T06:01:34+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -22,6 +22,7 @@ approval-datetime: 2026-11-28T05:59:11+0100
 ## Approval log
 
 - 2026-11-28T05:59:11+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-28 owner, verbatim: "good. go on." (design approved); then, verbatim: "but also listen to the suggestions of the adversarial review, and verify if they are right."
 
 ## Owner order (verbatim, 2026-11-28)
 
@@ -33,3 +34,11 @@ approval-datetime: 2026-11-28T05:59:11+0100
 - --apply SELECTION appends the chosen patterns to .gitignore. SELECTION is numbers and ranges (1,3,5-7), or all, or all except a list (-2,4). It never edits the index; for chosen patterns that match tracked files it prints the git rm --cached lines, and the skill runs them only after a second confirmation.
 - skills/gitignore-audit/SKILL.md: run the script, show the numbered list verbatim, ask the user for the numbers to include or exclude, run --apply with the answer, report the appended lines. Nothing is written without an answer.
 - tests/test_gitignore_audit.py: real git repos in tmp_path; selection parser; apply is idempotent and appends only new lines; tracked files are never untracked by the script.
+
+## Decisions
+
+- D1: the secret check goes through the existing root script shield_scan_cli.py (vendored scan.ts, needs bun); without bun it prints one warning and lists the pattern candidates only.
+- D2 (review finding 2, verified: shield_scan_cli scans a whole folder): the secret check scans only untracked-not-ignored files outside listed folder classes, at most 1 MiB, non-binary.
+- D3 (review finding 3, verified: -2 beside 5-7 reads two ways): the selection grammar is all, numbers and ranges, or all except <list>.
+- D4 (review findings 4 and 6): rows with tracked matches carry an "already tracked" note; the test names skills/gitignore-audit/SKILL.md for CPV test coverage. Finding 5 rejected: the owner approved, so the card is in dev.
+- D5 (review NOT-DO, verified): the class table duplicates the janitor's lib/gitignore_coverage.py, which this plugin cannot import. Follow-up once the shared-core mechanism is decided: propose the table to Emasoft/secrets-shield-core so both plugins read one copy.
