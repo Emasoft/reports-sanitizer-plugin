@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""gitignore-audit: lists files the .gitignore of a git repo should cover and appends the patterns the user picks by number.
+
+Usage: uv run --no-project gitignore_audit.py [--repo PATH] [--json] [--apply SELECTION] [--no-secret-scan]
+Candidates are files git does not ignore (tracked, and untracked-not-ignored) that match a private or generated class (CLASS_TABLE),
+plus untracked files in which the vendored secrets-shield scanner finds a secret (exact-path patterns; only the path and the kind are shown).
+SELECTION: `all`, numbers and ranges to include (`1,3,5-7`), or one `!` followed by numbers and ranges to leave out (`--apply '!2,4'` = every row but 2 and 4). Always quote it: an unquoted `!` is history expansion in an interactive zsh or bash.
+Only the .gitignore of the target repo is written, and the git index is never touched: for tracked matches the
+`git rm --cached -- <path>` lines are printed for the caller to run.
+Exit codes: 0 nothing to add (or --apply done), 1 git or file error, 2 usage error, 3 candidates exist (list mode)."""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SCAN_CLI = ROOT / "shield_scan_cli.py"
+
+# WHY timeouts: a hung git or scanner child would hang the caller (a skill run) forever. Git answers in seconds; the scan only sees capped files.
+GIT_TIMEOUT_S = 60
+SCAN_TIMEOUT_S = 900
+
+# WHY the secret check has caps: scan.ts reads every file whole and a whole repo can hold GBs of media or build output. A text file over 1 MiB
+# is almost never a hand-written secret holder, and a binary file (a NUL byte in the first 8 KiB) is not text the shield passes can read.
+SCAN_MAX_BYTES = 1024 * 1024
+BINARY_PROBE_BYTES = 8192
+
+# scan.ts exit codes the caller handles (shield_scan_cli.py passes them through; 4 is the wrapper: bun is not on PATH).
+SCAN_COMPLETE_CLEAN, SCAN_FINDINGS, SCAN_INCOMPLETE, SCAN_NO_BUN = 0, 1, 3, 4
+
+
+class AuditError(Exception):
+    """A git, file or scanner failure: exit 1."""
+
+
+class UsageError(Exception):
+    """A bad argument value: exit 2."""
+
+
+@dataclass(frozen=True)
+class Rule:
+    pattern: str  # the line appended to .gitignore
+    cls: str
+    reason: str
+    kind: str  # "file": glob on the file name; "dir": glob on any folder name above the file
+    glob: str
+    except_globs: tuple[str, ...] = ()
+    also: tuple[str, ...] = ()  # extra lines appended together with the pattern (negations)
+
+
+ENV_KEEP = (".env.example", ".env.sample", ".env.template")
+
+# The class table: every pattern the audit can propose, in the order of the list.
+# cspell:ignore htmlcov
+CLASS_TABLE: tuple[Rule, ...] = (
+    Rule(".env", "env-file", "holds private environment values", "file", ".env"),
+    Rule(".env.*", "env-file", "holds private environment values (templates stay tracked)", "file", ".env.*", ENV_KEEP, tuple("!" + k for k in ENV_KEEP)),
+    Rule("*.pem", "key-or-cert", "private key or certificate", "file", "*.pem"),
+    Rule("*.key", "key-or-cert", "private key", "file", "*.key"),
+    Rule("*.p12", "key-or-cert", "private key bundle", "file", "*.p12"),
+    Rule("*.pfx", "key-or-cert", "private key bundle", "file", "*.pfx"),
+    Rule("id_rsa*", "key-or-cert", "SSH private key", "file", "id_rsa*"),
+    Rule("id_ed25519*", "key-or-cert", "SSH private key", "file", "id_ed25519*"),
+    Rule("credentials.json", "credential-file", "service credentials", "file", "credentials.json"),
+    Rule("*.keystore", "credential-file", "signing keystore", "file", "*.keystore"),
+    Rule(".netrc", "credential-file", "holds login passwords", "file", ".netrc"),
+    Rule(".npmrc", "credential-file", "may hold registry auth tokens", "file", ".npmrc"),
+    Rule("*.log", "log", "log output, may carry private data", "file", "*.log"),
+    Rule(".DS_Store", "os-editor-litter", "macOS folder metadata", "file", ".DS_Store"),
+    Rule("Thumbs.db", "os-editor-litter", "Windows thumbnail cache", "file", "Thumbs.db"),
+    Rule(".idea/", "os-editor-litter", "JetBrains editor state", "dir", ".idea"),
+    Rule("*.swp", "os-editor-litter", "vim swap file", "file", "*.swp"),
+    Rule("node_modules/", "dependency-or-build", "installed dependencies", "dir", "node_modules"),
+    Rule(".venv/", "dependency-or-build", "Python virtual environment", "dir", ".venv"),
+    Rule("venv/", "dependency-or-build", "Python virtual environment", "dir", "venv"),
+    Rule("__pycache__/", "dependency-or-build", "Python bytecode cache", "dir", "__pycache__"),
+    Rule("dist/", "dependency-or-build", "build output", "dir", "dist"),
+    Rule("build/", "dependency-or-build", "build output", "dir", "build"),
+    Rule("*.pyc", "dependency-or-build", "Python bytecode", "file", "*.pyc"),
+    Rule(".pytest_cache/", "cache", "pytest cache", "dir", ".pytest_cache"),
+    Rule(".ruff_cache/", "cache", "ruff cache", "dir", ".ruff_cache"),
+    Rule(".mypy_cache/", "cache", "mypy cache", "dir", ".mypy_cache"),
+    Rule(".coverage", "cache", "coverage data", "file", ".coverage"),
+    Rule("htmlcov/", "cache", "coverage report", "dir", "htmlcov"),
+    Rule("*_dev/", "scratch-folder", "private scratch folder (the *_dev convention)", "dir", "*_dev"),
+)
+
+
+@dataclass
+class Candidate:
+    pattern: str
+    cls: str
+    reason: str
+    paths: list[str]
+    tracked_paths: list[str]
+    also: tuple[str, ...] = ()
+    number: int = 0
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "number": self.number,
+            "pattern": self.pattern,
+            "class": self.cls,
+            "reason": self.reason,
+            "matches": len(self.paths),
+            "tracked": bool(self.tracked_paths),
+            "tracked_matches": len(self.tracked_paths),
+        }
+
+
+def rule_matches(rule: Rule, path: str) -> bool:
+    parts = path.split("/")
+    if rule.kind == "dir":
+        return any(fnmatch.fnmatchcase(part, rule.glob) for part in parts[:-1])
+    name = parts[-1]
+    return fnmatch.fnmatchcase(name, rule.glob) and not any(fnmatch.fnmatchcase(name, ex) for ex in rule.except_globs)
+
+
+def git_z(repo: Path, *args: str) -> list[str]:
+    """Run git in repo and return the NUL-separated paths it printed."""
+    try:
+        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False, timeout=GIT_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise AuditError(f"git {args[0]} failed: {type(e).__name__}") from e
+    if proc.returncode != 0:
+        raise AuditError(f"git {args[0]} failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return [os.fsdecode(p) for p in proc.stdout.split(b"\0") if p]
+
+
+def repo_toplevel(start: Path) -> Path:
+    # WHY no -z: rev-parse does not take it; the folder comes back newline-terminated, and a newline inside a folder name is not supported.
+    paths = git_z(start, "rev-parse", "--show-toplevel")
+    if len(paths) != 1:
+        raise AuditError("git rev-parse --show-toplevel gave no folder")
+    return Path(paths[0].rstrip("\n"))
+
+
+def read_ignore_lines(gitignore: Path) -> set[str]:
+    if not gitignore.exists():
+        return set()
+    try:
+        text = gitignore.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise AuditError(f"cannot read {gitignore}: {type(e).__name__}") from e
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+
+
+def pattern_present(pattern: str, lines: set[str]) -> bool:
+    # A folder pattern `x/` is also covered by an existing `x` line; every other pattern must match as the exact line.
+    return pattern in lines or (pattern.endswith("/") and pattern[:-1] in lines)
+
+
+def exact_pattern(path: str) -> str:
+    # Leading / anchors it to the repo root; the glob characters and a trailing space of the file name are escaped so the line names only this file.
+    escaped = re.sub(r"([\\*?\[])", r"\\\1", path)
+    if escaped.endswith(" "):
+        escaped = escaped[:-1] + "\\ "
+    return "/" + escaped
+
+
+def is_scannable(repo: Path, rel: str) -> bool:
+    full = repo / rel
+    try:
+        st = full.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > SCAN_MAX_BYTES:
+            return False
+        with full.open("rb") as handle:
+            return b"\0" not in handle.read(BINARY_PROBE_BYTES)
+    except OSError as e:
+        raise AuditError(f"cannot read {rel}: {type(e).__name__}") from e
+
+
+def scan_secrets(repo: Path, files: list[str]) -> dict[str, list[str]]:
+    """Return {path: sorted finding kinds} for the files in which the vendored scanner finds a secret. Never holds a value."""
+    if not files:
+        return {}
+    # WHY a copy of the files in a temp folder: scan.ts takes one root and no file list, and its default scope outside a git repo is every
+    # file of the folder. --out sits beside the copy, in the same system temp folder, outside any git work tree (scan.ts refuses otherwise).
+    work = Path(tempfile.mkdtemp(prefix="gitignore-audit-"))
+    try:
+        tree = work / "tree"
+        for rel in files:
+            dest = tree / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(repo / rel, dest)
+        out = work / "findings.jsonl"
+        try:
+            # ubs:ignore -- the timeout below is the bound; the child is shield_scan_cli.py of this plugin with absolute paths only
+            proc = subprocess.run([sys.executable, str(SCAN_CLI), "--out", str(out), str(tree)], capture_output=True, text=True, check=False, timeout=SCAN_TIMEOUT_S)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise AuditError(f"the secret scan failed: {type(e).__name__}") from e
+        if proc.returncode == SCAN_NO_BUN:
+            print("gitignore-audit: warning: bun is not on PATH, the secret check was skipped (https://bun.sh)", file=sys.stderr)
+            return {}
+        if proc.returncode not in (SCAN_COMPLETE_CLEAN, SCAN_FINDINGS, SCAN_INCOMPLETE):
+            raise AuditError(f"the secret scan failed with exit {proc.returncode}: {proc.stderr.strip()}")
+        if proc.returncode == SCAN_INCOMPLETE:
+            print("gitignore-audit: warning: the secret scan was incomplete, some files were not checked", file=sys.stderr)
+        found: dict[str, set[str]] = {}
+        real_tree = os.path.realpath(tree)
+        for line in out.read_text(encoding="utf-8").splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as e:
+                raise AuditError("the findings file of the secret scan is not valid JSON") from e
+            if record.get("type") != "finding":
+                continue
+            raw = str(record["path"])
+            rel = os.path.relpath(raw, real_tree) if os.path.isabs(raw) else raw
+            found.setdefault(Path(rel).as_posix(), set()).add(str(record["kind"]))
+        return {path: sorted(kinds) for path, kinds in found.items()}
+    finally:
+        shutil.rmtree(work)
+
+
+def build_candidates(repo: Path, secret_scan: bool) -> list[Candidate]:
+    tracked = git_z(repo, "ls-files", "-z")
+    untracked = git_z(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    tracked_set = set(tracked)
+    every = sorted(tracked_set | set(untracked))
+    lines = read_ignore_lines(repo / ".gitignore")
+    candidates: list[Candidate] = []
+    for rule in CLASS_TABLE:
+        if pattern_present(rule.pattern, lines):
+            continue
+        paths = [p for p in every if rule_matches(rule, p)]
+        if paths:
+            candidates.append(Candidate(rule.pattern, rule.cls, rule.reason, paths, [p for p in paths if p in tracked_set], rule.also))
+    if secret_scan:
+        dir_rules = [r for r in CLASS_TABLE if r.kind == "dir"]
+        # WHY untracked files outside the listed folders only: a tracked file is already published (ignoring it does not help), and the folders the class table
+        # lists (node_modules/, .venv/, dist/ ...) hold thousands of files that the folder pattern covers whole.
+        to_scan = [p for p in untracked if not any(rule_matches(r, p) for r in dir_rules) and is_scannable(repo, p)]
+        for path, kinds in sorted(scan_secrets(repo, to_scan).items()):
+            # A file a class pattern already lists is covered by that row; a second row for the same file would only confuse the numbering.
+            if any(rule_matches(r, path) for r in CLASS_TABLE):
+                continue
+            if "\n" in path:
+                print("gitignore-audit: warning: a file name with a newline cannot be written to .gitignore, skipped", file=sys.stderr)
+                continue
+            pattern = exact_pattern(path)
+            if not pattern_present(pattern, lines):
+                candidates.append(Candidate(pattern, "secret-finding", "secrets-shield found: " + ", ".join(kinds), [path], []))
+    for number, row in enumerate(candidates, start=1):
+        row.number = number
+    return candidates
+
+
+def parse_numbers(text: str, size: int) -> set[int]:
+    chosen: set[int] = set()
+    for token in text.split(","):
+        token = token.strip()
+        match = re.fullmatch(r"(\d+)(?:\s*-\s*(\d+))?", token)
+        if match is None:
+            raise UsageError(f"bad selection item {token!r}: use numbers and ranges such as 1,3,5-7")
+        low = int(match.group(1))
+        high = int(match.group(2)) if match.group(2) is not None else low
+        if low > high:
+            raise UsageError(f"bad range {token!r}: the first number is above the second")
+        if low < 1 or high > size:
+            raise UsageError(f"{token!r} is out of range: the list has {size} row(s)")
+        chosen.update(range(low, high + 1))
+    return chosen
+
+
+def parse_selection(text: str, size: int) -> list[int]:
+    """`all`, `1,3,5-7` (include), or `!2,4` (every row but 2 and 4) -> the sorted row numbers chosen. Anything else raises UsageError."""
+    norm = text.strip().lower()
+    if norm == "all":
+        return list(range(1, size + 1))
+    # WHY one leading ! and no per-item !: a mix of included and excluded items has no single meaning, so `1,!2` fails the number check below.
+    if norm.startswith("!"):
+        return sorted(set(range(1, size + 1)) - parse_numbers(norm[1:], size))
+    return sorted(parse_numbers(norm, size))
+
+
+def print_list(candidates: list[Candidate], repo: Path) -> None:
+    print(f"gitignore-audit: {repo}")
+    for row in candidates:
+        tracked = "  TRACKED" if row.tracked_paths else ""
+        print(f"{row.number:>3}. {row.pattern}  [{row.cls}]  matches: {len(row.paths)}{tracked}  - {row.reason}")
+        if row.tracked_paths:
+            print(f"     already tracked: adding the pattern will not untrack {len(row.tracked_paths)} file(s); see the git rm --cached lines after --apply")
+
+
+def apply_selection(repo: Path, candidates: list[Candidate], selection: str) -> None:
+    chosen = [candidates[i - 1] for i in parse_selection(selection, len(candidates))]
+    gitignore = repo / ".gitignore"
+    lines = read_ignore_lines(gitignore)
+    added: list[str] = []
+    for item in chosen:
+        for line in (item.pattern, *item.also):
+            if not pattern_present(line, lines) and line not in added:
+                added.append(line)
+    if added:
+        try:
+            existing = gitignore.read_bytes() if gitignore.exists() else b""
+            # WHY the newline check: appending to a last line without a final newline would glue the first new pattern onto it.
+            prefix = b"\n" if existing and not existing.endswith(b"\n") else b""
+            with gitignore.open("ab") as handle:
+                handle.write(prefix + "".join(line + "\n" for line in added).encode("utf-8"))
+        except OSError as e:
+            raise AuditError(f"cannot write {gitignore}: {type(e).__name__}") from e
+    print(f"appended to {gitignore}:" if added else "nothing appended: every chosen pattern is already in .gitignore")
+    for line in added:
+        print(f"  {line}")
+    tracked = sorted({p for item in chosen for p in item.tracked_paths})
+    if tracked:
+        print("tracked files matching the chosen patterns (the index is not touched; run these only after confirming):")
+        for path in tracked:
+            print(f"git rm --cached -- {shlex.quote(path)}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="gitignore_audit.py", description="List files the .gitignore should cover; --apply appends the chosen patterns.")
+    parser.add_argument("--repo", help="the repo to audit (default: the git toplevel of the current folder)")
+    parser.add_argument("--json", action="store_true", help="print the list as JSON")
+    parser.add_argument("--apply", metavar="SELECTION", help="all | 1,3,5-7 (include) | !2,4 (every row but 2 and 4); quote it: --apply '!2,4'")
+    parser.add_argument("--no-secret-scan", action="store_true", help="skip the secrets-shield check of untracked files")
+    args = parser.parse_args(argv)  # exits 2 on a usage error
+    if args.json and args.apply is not None:
+        print("gitignore-audit: --json cannot be combined with --apply", file=sys.stderr)
+        return 2
+    try:
+        repo = repo_toplevel(Path(args.repo) if args.repo else Path.cwd())
+        candidates = build_candidates(repo, not args.no_secret_scan)
+        if args.apply is not None:
+            apply_selection(repo, candidates, args.apply)
+            return 0
+    except UsageError as e:
+        print(f"gitignore-audit: {e}", file=sys.stderr)
+        return 2
+    except AuditError as e:
+        print(f"gitignore-audit: {e}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"repo": str(repo), "candidates": [c.as_dict() for c in candidates]}, indent=2))
+    elif candidates:
+        print_list(candidates, repo)
+    else:
+        print("gitignore-audit: nothing to add")
+    return 3 if candidates else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

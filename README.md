@@ -43,6 +43,12 @@ bun runs from this repo folder, never from the scanned one: bun loads `bunfig.to
 
 Install globally: `ln -s <this dir>/shield_scan_cli.py ~/.local/bin/shield-scan`. Tests: `uv run --with pytest pytest -q tests/test_shield_scan_cli.py`.
 
+## gitignore-audit
+
+`gitignore-audit` (skill `skills/gitignore-audit/SKILL.md`, script `gitignore_audit.py`) lists the files and folders a repo `.gitignore` should cover and does not: env files, keys and certificates, credentials, logs, editor litter, dependency and build output, caches and `*_dev` folders (the table is the `CLASS_TABLE` constant), plus untracked files in which the vendored scanner finds a secret (path and kind only, never a value; files over 1 MiB, binary files and files in the listed folders are not scanned; without bun the secret check is skipped with a warning). It prints a numbered list; `--apply SELECTION` appends only the chosen patterns to the `.gitignore` of the target repo and prints the `git rm --cached -- <path>` lines for tracked matches, which it never runs. SELECTION is `all`, numbers and ranges to include (`--apply '1,3,5-7'`), or one `!` followed by numbers to leave out (`--apply '!2,4'` adds every row but 2 and 4). Always put it in single quotes: an unquoted `!` is history expansion in an interactive zsh or bash.
+
+`uv run --no-project gitignore_audit.py [--repo PATH] [--json] [--apply SELECTION] [--no-secret-scan]`. Exit codes: 0 nothing to add (or applied), 1 git, file or scanner error, 2 usage error, 3 candidates exist. Tests: `uv run --with pytest pytest -q tests/test_gitignore_audit.py`.
+
 ## What it redacts
 
 - PEM private keys; API tokens (Anthropic, OpenRouter, OpenAI, GitHub, GitLab, Slack, AWS, Google, Hugging Face, npm, Docker Hub `dckr_pat_`/`dckr_oat_`, JWT); Bearer values; SSH public keys.
