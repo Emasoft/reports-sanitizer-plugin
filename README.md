@@ -1,7 +1,7 @@
 # report-sanitizer
 
 <!--BADGES-START-->
-![version](https://img.shields.io/badge/version-0.1.3-blue)
+![version](https://img.shields.io/badge/version-0.2.0-blue)
 <!--BADGES-END-->
 
 `sanitize-reports` redacts paths, secrets, emails and identity terms in text report files, in place, with a plain script (no LLM tokens). Use it as a backstop over `reports/` folders.

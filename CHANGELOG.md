@@ -2,6 +2,52 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] — 2026-11-28
+
+### Bug Fixes
+
+- Clear the CPV README, drift and test-coverage warnings (TRDD-URPQJEEF) (afbc72f)
+- **core:** Drop the --pull writer from sync_core.py, keep only --check (TRDD-URPQJEEF) (9cf6c34)
+- Clear the CI-parity bandit and cspell failures (TRDD-URPQJEEF) (139033b)
+- Add the vendored fixture fragment Ojua to the cspell words (TRDD-URPQJEEF) (afc95bf)
+
+### Documentation
+
+- Add TRDD-X0AU0JV7 to vendor secrets-shield-core v0.1.1 (f306f16)
+- Record the TRDD-X0AU0JV7 commit, issues and janitor report (41932b4)
+- Untick box 3 of TRDD-X0AU0JV7, the vendor bun test still has 3 timing failures (6b1c5c8)
+- Tick box 3 of TRDD-X0AU0JV7, the vendor bun suite passes at normal load (ee1d2df)
+- Add TRDD-URPQJEEF to fix the CPV findings before v0.1.4 (ea2ecae)
+- Record the CPV findings and scope on TRDD-URPQJEEF (773146f)
+- Record the owner decisions on TRDD-URPQJEEF (097caaa)
+- Add the STATE block to TRDD-URPQJEEF (adef7b0)
+- Add TRDD-2H7DI602 for a gitignore-audit skill with numbered selection (c9400d7)
+- Record approval and verified review decisions on TRDD-2H7DI602 (d5824c0)
+- Park TRDD-MRU56J4R for issue 1, an opt-in uuid redaction group (34161d9)
+- Close TRDD-2H7DI602, gitignore-audit skill shipped in e63187f (e7b7936)
+- Track the janitor proposal cards and record the publish order on TRDD-URPQJEEF (0c0daf6)
+- Update TRDD-URPQJEEF state, publish waits on CPV#293 (b8935cf)
+- Record the CPV v5.29.0 plan on TRDD-URPQJEEF (6a50555)
+- List every CPV pin site on TRDD-URPQJEEF D7 (9656927)
+- Record the v5.29.0 gate results on TRDD-URPQJEEF (3bfdb23)
+
+### Features
+
+- Add the gitignore-audit skill, a numbered list of patterns the .gitignore should hold (TRDD-2H7DI602) (e63187f)
+
+### Miscellaneous Tasks
+
+- Ignore the private file classes .env.*, id_rsa*, *.pem, *.key, *.log (TRDD-URPQJEEF) (ffb5471)
+- **ci:** Pin CPV to v5.29.0 in publish.py, ci.yml and release.yml (TRDD-URPQJEEF) (dbb5a39)
+- **ci:** Pin CPV to v5.29.1 in publish.py, ci.yml and release.yml (TRDD-URPQJEEF) (c269dce)
+
+### Refactor
+
+- **core:** Vendor Emasoft/secrets-shield-core v0.1.1 as one pinned directory (TRDD-X0AU0JV7) (2ea8952)
+
+### Testing
+
+- Build the PEM fixtures at runtime so scanners see no key block (TRDD-URPQJEEF) (90d820b)
 ## [0.1.3] — 2026-11-27
 
 ### Bug Fixes
@@ -16,6 +62,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous Tasks
 
 - **cspell:** Learn ctcompare and shutil for the UBS verdict report (416e135)
+- Bump version to 0.1.3 (b7b2d6f)
 ## [0.1.2] — 2026-11-27
 
 ### Bug Fixes
