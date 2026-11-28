@@ -4,7 +4,7 @@ title: fix the CPV validation and security findings before the v0.1.4 publish
 column: dev
 status: tasked
 created: 2026-11-28T05:28:14+0100
-updated: 2026-11-28T05:55:53+0100
+updated: 2026-11-28T06:40:40+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -51,3 +51,4 @@ In scope: every finding above in this repo. Out of scope here: core issues Emaso
 - D3: PEM fixtures devitalized by cpv-plugin-devitalizer-agent (90d820b); runtime strings equal the HEAD literals, checked by parsing the HEAD blob.
 - D4: upstream CPV issues filed instead of editing canon or suppressing: Emasoft/claude-plugins-validation#287 (semgrep MINOR in canon publish.py) and #288 (tirith scans gitignored folders, schema 5 not parsed).
 - D5: core issues Emasoft/secrets-shield-core#1 and #2 stay unassigned until the janitor session's install decision.
+- D6 (owner, 2026-11-28, verbatim): "so, fix all issues and publish the plugin new version". This overrides the janitor session's hold for the plugin side: sync_core.py keeps --check only, --pull is removed (clears RC-164); the core repo stays untouched and the shared install mechanism stays with the janitor session. The janitor's untracked proposal cards in design/proposals/ are committed as they are, because publish.py stage 2 needs a clean tree and design/ is tracked.
