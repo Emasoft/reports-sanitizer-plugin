@@ -1,10 +1,10 @@
 ---
 trdd-id: X0AU0JV7
 title: vendor secrets-shield-core v0.1.1 as one pinned directory
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-11-27T08:35:16+0100
-updated: 2026-11-28T06:44:34+0100
+updated: 2026-11-28T21:53:18+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -21,7 +21,7 @@ approval-datetime: 2026-11-27T08:35:16+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-27
 
-CURRENT (2026-11-28 16:00): box 3 stays open. UBS --fail-on-warning on the vendored v0.1.2 folder (45 files) reports 83 critical, 137 warnings and 1800 info; the 153 rows it prints are listed in reports_dev/ubs-vendor/20261128_154951+0100-ubs-vendor-findings.md (gitignored). Any fix belongs upstream in Emasoft/secrets-shield-core, never in the vendored copy. NEXT: the owner decides whether these findings are triaged upstream; closing this card waits on that. HISTORY (2026-11-27 10:11): committed as 2ea8952, then not yet pushed; issues Emasoft/secrets-shield-core#1 and #2 filed (do not file again), sha commented on #2; commit and tests reported to the ai-maestro-janitor session. Timing rerun 2026-11-27 10:10: full bun test in vendor/secrets-shield-core ran 1354 tests, 0 fail, at host load 93 falling to 54; the 3 earlier failures ran at host load 160-200, so nothing is filed upstream. 2026-11-28: 2ea8952 is on origin/main and in release v0.2.0; the re-pin to v0.1.2 was done under TRDD-AQL6D12F. Box 3 (UBS, cspell, trufflehog on the vendored files) stays open: UBS --fail-on-warning on vendor/secrets-shield-core at v0.1.2 exits 1; see CURRENT at the start of this line.
+CURRENT (2026-11-28 22:00): card closed under the owner order of 2026-11-28 (verbatim: "decide by yourself. base your decision on verified facts. publish."); box 3 struck as obsolete, see the acceptance list and Emasoft/secrets-shield-core#5. EARLIER (2026-11-28 16:00): box 3 stayed open. UBS --fail-on-warning on the vendored v0.1.2 folder (45 files) reports 83 critical, 137 warnings and 1800 info; the 153 rows it prints are listed in reports_dev/ubs-vendor/20261128_154951+0100-ubs-vendor-findings.md (gitignored). Any fix belongs upstream in Emasoft/secrets-shield-core, never in the vendored copy. The same UBS command on v0.1.1 gave 83 critical, 147 warnings, 1785 info: v0.1.2 added no finding. HISTORY (2026-11-27 10:11): committed as 2ea8952, then not yet pushed; issues Emasoft/secrets-shield-core#1 and #2 filed (do not file again), sha commented on #2; commit and tests reported to the ai-maestro-janitor session. Timing rerun 2026-11-27 10:10: full bun test in vendor/secrets-shield-core ran 1354 tests, 0 fail, at host load 93 falling to 54; the 3 earlier failures ran at host load 160-200, so nothing is filed upstream. 2026-11-28: 2ea8952 is on origin/main and in release v0.2.0; the re-pin to v0.1.2 was done under TRDD-AQL6D12F. Box 3 (UBS, cspell, trufflehog on the vendored files) stayed open then: UBS --fail-on-warning on vendor/secrets-shield-core at v0.1.2 exits 1; see CURRENT at the start of this line.
 
 ## Owner order (verbatim, 2026-11-27)
 
@@ -52,9 +52,10 @@ CURRENT (2026-11-28 16:00): box 3 stays open. UBS --fail-on-warning on the vendo
 - [x] vendor/secrets-shield-core equals git archive v0.1.1 plus UPSTREAM.json; sync_core.py --check exits 0
 - [x] no live file names hooks/secret-shield or scripts/shield_scan (archived cards, old reports and past CHANGELOG entries excepted)
 - [x] the affected pytest files pass and bun test passes in vendor/secrets-shield-core
-- [ ] UBS, cspell and trufflehog pass on the files new to this repo
+- [~] ~~UBS, cspell and trufflehog pass on the files new to this repo~~ obsolete (2026-11-28): cspell and trufflehog passed in the TRDD-AQL6D12F gates (57dd65d; the vendored tree is identical at aad815c); UBS is not a gate of this repo (no call in scripts/, .github/ or git-hooks/), and its 83 critical findings on the vendored core are upstream and already present at v0.1.1, filed as Emasoft/secrets-shield-core#5
 - [x] commit made and reported to the janitor session
 
 ## Approval log
 
 - 2026-11-27T08:35:16+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-28T21:53:18+0100 — COMPLETE by main-agent@report-sanitizer. owner order 2026-11-28 'decide by yourself. base your decision on verified facts. publish.'; box 3 struck as obsolete with secrets-shield-core#5; work shipped in v0.2.0.
