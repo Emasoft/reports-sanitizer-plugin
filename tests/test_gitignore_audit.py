@@ -30,7 +30,10 @@ _spec.loader.exec_module(audit)
 
 
 def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True, timeout=SUBPROCESS_TIMEOUT_S)
+    # WHY shutil.which: bandit B607 flags a bare program name; the tests need git and fail fast without it.
+    exe = shutil.which("git")
+    assert exe is not None, "git is not on PATH"
+    done = subprocess.run([exe, "-C", str(repo), *args], capture_output=True, text=True, check=True, timeout=SUBPROCESS_TIMEOUT_S)
     return done.stdout
 
 

@@ -130,8 +130,12 @@ def rule_matches(rule: Rule, path: str) -> bool:
 
 def git_z(repo: Path, *args: str) -> list[str]:
     """Run git in repo and return the NUL-separated paths it printed."""
+    # WHY shutil.which: bandit B607 flags a bare program name; an absolute path also pins which git runs.
+    git = shutil.which("git")
+    if git is None:
+        raise AuditError("git is not on PATH")
     try:
-        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False, timeout=GIT_TIMEOUT_S)
+        proc = subprocess.run([git, "-C", str(repo), *args], capture_output=True, check=False, timeout=GIT_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise AuditError(f"git {args[0]} failed: {type(e).__name__}") from e
     if proc.returncode != 0:
