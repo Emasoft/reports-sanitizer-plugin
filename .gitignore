@@ -25,3 +25,8 @@ node_modules/
 # when a tracked file matches .gitignore). So the tracked reports live in docs/reports/ meanwhile, and a
 # final report goes there too; never `git add -f` under reports/. Remove this line once CPV drops the rule.
 /reports/
+.env.*
+id_rsa*
+*.pem
+*.key
+*.log
