@@ -1,10 +1,10 @@
 ---
 trdd-id: 2H7DI602
 title: gitignore-audit skill that lists files the gitignore should cover and lets the user pick them by number
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-11-28T05:59:11+0100
-updated: 2026-11-28T06:01:34+0100
+updated: 2026-11-28T06:07:59+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-28T05:59:11+0100
+implementation-commits: [e63187f]
 ---
 
 # gitignore-audit skill that lists files the gitignore should cover and lets the user pick them by number
@@ -23,6 +24,7 @@ approval-datetime: 2026-11-28T05:59:11+0100
 
 - 2026-11-28T05:59:11+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-28 owner, verbatim: "good. go on." (design approved); then, verbatim: "but also listen to the suggestions of the adversarial review, and verify if they are right."
+- 2026-11-28T06:07:59+0100 — COMPLETE by main-agent@report-sanitizer. archived as complete (from column dev).
 
 ## Owner order (verbatim, 2026-11-28)
 
@@ -42,3 +44,15 @@ approval-datetime: 2026-11-28T05:59:11+0100
 - D3 (review finding 3, verified: -2 beside 5-7 reads two ways): the selection grammar is all, numbers and ranges, or all except <list>.
 - D4 (review findings 4 and 6): rows with tracked matches carry an "already tracked" note; the test names skills/gitignore-audit/SKILL.md for CPV test coverage. Finding 5 rejected: the owner approved, so the card is in dev.
 - D5 (review NOT-DO, verified): the class table duplicates the janitor's lib/gitignore_coverage.py, which this plugin cannot import. Follow-up once the shared-core mechanism is decided: propose the table to Emasoft/secrets-shield-core so both plugins read one copy.
+
+## Result
+
+- 2026-11-28: committed as e63187f. 11 tests pass, ruff, mypy, cspell, UBS 0 critical. Verified in the code by the orchestrator: the ! grammar (no all except left), mkdtemp plus rmtree in finally, SCAN_MAX_BYTES 1 MiB, binary probe, SCAN_TIMEOUT_S, quoted examples. The scanner's assignment hit on the test file is a core false positive, filed as Emasoft/secrets-shield-core#3.
+
+## Acceptance checklist
+
+- [x] gitignore_audit.py lists class-table and secret-finding candidates as a numbered list, with an already-tracked note
+- [x] --apply takes all, 1,3,5-7 and '!2,4', appends only chosen lines once, prints git rm --cached lines and never touches the index
+- [x] the secret check is capped (untracked, outside listed folders, 1 MiB, non-binary) and its temp copy is 0700 and removed in finally
+- [x] skills/gitignore-audit/SKILL.md asks for the numbers, quotes the answer, and gates git rm --cached on a second confirmation
+- [x] tests/test_gitignore_audit.py passes (11), ruff, mypy, cspell and UBS 0 critical
