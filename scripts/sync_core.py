@@ -8,8 +8,8 @@
   sync_core.py --check <core-root>   exit 0 when every pinned file is unchanged in the secrets-shield-core checkout
 
 This plugin ships no re-pinning tool: CPV RC-164 forbids a shipped script that writes source files into the plugin tree
-(owner decisions TRDD-URPQJEEF D1 and D6). The shared install mechanism for secrets-shield-core is pending with the
-ai-maestro-janitor session; the last version of this file with the --pull writer is commit 2ea8952.
+(owner decisions TRDD-URPQJEEF D1 and D6). Re-pin from a checkout of Emasoft/secrets-shield-core with its own writer:
+tools/vendor_into.py --into <this repo> --dir vendor/secrets-shield-core --ref <tag> (TRDD-AQL6D12F).
 """
 
 import argparse
