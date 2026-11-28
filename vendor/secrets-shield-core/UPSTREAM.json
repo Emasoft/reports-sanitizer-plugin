@@ -1,5 +1,6 @@
 {
   "source": "Emasoft/secrets-shield-core",
+  "tag": "v0.1.2",
   "commit": "52f5c35144eb1383622a43a5ff80b50660088b91",
   "files": {
     ".gitignore": "880cf5b5e96942a9acd73e77b69d63b3cee7514f7d825a7d6ba66cdd303dcd47",
