@@ -4,7 +4,7 @@ title: vendor secrets-shield-core v0.1.1 as one pinned directory
 column: dev
 status: tasked
 created: 2026-11-27T08:35:16+0100
-updated: 2026-11-27T10:10:16+0100
+updated: 2026-11-28T06:44:34+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: refactor
@@ -45,6 +45,7 @@ NEXT ACTION (2026-11-27 10:11): committed as 2ea8952 (not pushed); issues Emasof
 - D5: the hash equality claim rests on a sha256 comparison of every file (2026-11-27): engine files identical; scan/jsonl.ts, redact.ts, scan.ts, worker.ts and tests/jsonl.test.ts differ only in the import paths and the core folder path.
 - D6: the pin is the folder minus .DS_Store (Finder metadata) and node_modules (output of a bun install run by hand); sync_core.py --pull never deletes them and test_core_pin.py does not count them. --pull writes plain files (no modes, no symlinks); every entry of v0.1.1 is mode 100644 (git ls-tree, checked 2026-11-27).
 - D7: gates on the files new to this repo (2026-11-27): trufflehog clean; cspell learned Corasick, wxyz, ababababab, bunx; UBS 0 critical and 10 warnings, all non-null assertions in core/known.ts (pinned, imported by no runtime file), reported upstream instead of edited; bun test in the vendor folder 1351 pass, 3 fail, all three timing bounds (url-password-walk x2, patterns 1 MB jwt) run at host load average 162 on 14 cores.
+- D8 (2026-11-28): the --pull writer of scripts/sync_core.py is removed (owner order to publish, TRDD-URPQJEEF D6; CPV RC-164). Re-pinning to a later core tag waits for the shared install mechanism the ai-maestro-janitor session is choosing; the last version with --pull is commit 2ea8952.
 
 ## Acceptance checklist
 

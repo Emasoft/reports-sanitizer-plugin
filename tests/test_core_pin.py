@@ -7,8 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 # WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the
 # whole suite (and the pre-push gate) forever. 300 s is far above any single call's normal run time. Each test module
 # keeps its own copy because the tests are standalone modules with no shared helper module.
@@ -29,49 +27,12 @@ def run_check(core_root: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(SYNC), "--check", str(core_root)], check=False, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True)
 
 
-def run_pull(project: Path, core_root: Path, ref: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(project / "scripts" / "sync_core.py"), "--pull", str(core_root), "--ref", ref], check=False, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True)
-
-
 def fake_core(tmp_path: Path) -> Path:
     for rel in pinned():
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(PIN_DIR / rel, target)
     return tmp_path
-
-
-def fake_project(tmp_path: Path) -> Path:
-    project = tmp_path / "project"
-    (project / "scripts").mkdir(parents=True)
-    shutil.copy2(SYNC, project / "scripts" / "sync_core.py")
-    target = project / PIN_DIR.relative_to(ROOT)
-    target.mkdir(parents=True)
-    shutil.copy2(PIN_DIR / "UPSTREAM.json", target / "UPSTREAM.json")
-    for rel in pinned():
-        (target / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(PIN_DIR / rel, target / rel)
-    return project
-
-
-def project_files(project: Path) -> dict[str, bytes]:
-    folder = project / PIN_DIR.relative_to(ROOT)
-    return {f.relative_to(folder).as_posix(): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
-
-
-def git(repo: Path, *args: str) -> str:
-    # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
-    exe = shutil.which("git")
-    if exe is None:
-        pytest.fail("git is not on PATH")
-    return subprocess.run([exe, "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True).stdout.strip()
-
-
-def commit_fake_core(core: Path) -> str:
-    git(core, "init", "-q")
-    git(core, "add", "-A")
-    git(core, "commit", "-q", "-m", "fake core")
-    return git(core, "rev-parse", "HEAD")
 
 
 def test_every_pinned_file_exists_with_its_pinned_sha256() -> None:
@@ -120,63 +81,11 @@ def test_check_reports_a_missing_upstream_file(tmp_path: Path) -> None:
     assert result.stdout.splitlines() == ["core/rules/ai.ts missing", "scan/scan.ts missing"]
 
 
-def test_pull_copies_changed_new_and_deleted_files_from_a_commit_and_re_pins(tmp_path: Path) -> None:
-    """sync_core.py --pull applies changed, new and deleted upstream files to the folder and rewrites UPSTREAM.json with the sha and the new hashes."""
-    core = fake_core(tmp_path / "core")
-    changed_core = b"export const changed = 1\n"
-    changed_scan = b"export const scanChanged = 2\n"
-    new_file = b"export const added = 3\n"
-    (core / "core" / "patterns.ts").write_bytes(changed_core)
-    (core / "scan" / "vault.ts").write_bytes(changed_scan)
-    (core / "core" / "new.ts").write_bytes(new_file)
-    (core / "scan" / "restore.ts").unlink()
-    sha = commit_fake_core(core)
-    project = fake_project(tmp_path)
-    result = run_pull(project, core, "HEAD")
-    assert result.returncode == 0, result.stdout + result.stderr
-    folder = project / PIN_DIR.relative_to(ROOT)
-    assert (folder / "core" / "patterns.ts").read_bytes() == changed_core
-    assert (folder / "scan" / "vault.ts").read_bytes() == changed_scan
-    assert (folder / "core" / "new.ts").read_bytes() == new_file
-    assert not (folder / "scan" / "restore.ts").exists()
-    pin = json.loads((folder / "UPSTREAM.json").read_text(encoding="utf-8"))
-    assert list(pin) == ["source", "commit", "files"]
-    assert pin["source"] == "Emasoft/secrets-shield-core"
-    assert pin["commit"] == sha
-    assert pin["files"]["core/patterns.ts"] == hashlib.sha256(changed_core).hexdigest()
-    assert pin["files"]["scan/vault.ts"] == hashlib.sha256(changed_scan).hexdigest()
-    assert pin["files"]["core/new.ts"] == hashlib.sha256(new_file).hexdigest()
-    assert pin["files"]["core/rules/ai.ts"] == pinned()["core/rules/ai.ts"]
-    assert "scan/restore.ts" not in pin["files"]
-    assert list(pin["files"]) == sorted(pin["files"])
-
-
-def test_pull_of_a_tag_records_the_tag_and_of_a_raw_sha_records_none(tmp_path: Path) -> None:
-    """sync_core.py --pull records tag and sha when the ref is a tag, and only the sha when the ref is a raw commit."""
-    core = fake_core(tmp_path / "core")
-    sha = commit_fake_core(core)
-    git(core, "tag", "v9.9.9")
-    project = fake_project(tmp_path)
-    tagged = run_pull(project, core, "v9.9.9")
-    assert tagged.returncode == 0, tagged.stdout + tagged.stderr
-    pin_file = project / PIN_DIR.relative_to(ROOT) / "UPSTREAM.json"
-    pin = json.loads(pin_file.read_text(encoding="utf-8"))
-    assert list(pin)[:3] == ["source", "tag", "commit"]
-    assert pin["tag"] == "v9.9.9"
-    assert pin["commit"] == sha
-    bare = run_pull(project, core, sha)
-    assert bare.returncode == 0, bare.stdout + bare.stderr
-    pin = json.loads(pin_file.read_text(encoding="utf-8"))
-    assert "tag" not in pin
-    assert pin["commit"] == sha
-
-
-def test_pull_of_an_unknown_ref_fails_and_leaves_the_project_untouched(tmp_path: Path) -> None:
-    """sync_core.py --pull with a ref that does not exist exits non-zero and writes nothing."""
-    core = fake_core(tmp_path / "core")
-    commit_fake_core(core)
-    project = fake_project(tmp_path)
-    before = project_files(project)
-    result = run_pull(project, core, "0" * 40)
-    assert result.returncode != 0
-    assert project_files(project) == before
+def test_sync_core_ships_no_writer() -> None:
+    """scripts/sync_core.py rejects --pull and calls no file-writing or file-removing API (CPV RC-164)."""
+    result = subprocess.run([sys.executable, str(SYNC), "--check", str(ROOT), "--pull", "x"], check=False, timeout=SUBPROCESS_TIMEOUT_S, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "unrecognized arguments: --pull" in result.stderr
+    source = SYNC.read_text(encoding="utf-8")
+    for forbidden in ("write_bytes", "write_text", "unlink", "rmdir", "rmtree", "os.remove", "shutil", "open(", ".touch(", ".rename(", ".replace("):
+        assert forbidden not in source, f"sync_core.py contains {forbidden}"

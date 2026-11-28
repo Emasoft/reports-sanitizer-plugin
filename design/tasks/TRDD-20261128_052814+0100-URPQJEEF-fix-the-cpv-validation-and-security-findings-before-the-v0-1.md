@@ -21,7 +21,7 @@ approval-datetime: 2026-11-28T05:28:14+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-28
 
-NEXT ACTION (2026-11-28 06:05): done and committed (90d820b fixtures, ffb5471 gitignore, afbc72f README/drift/test). CPV 5.28.0 validate_plugin --strict now: CRITICAL 0, MAJOR 1 (RC-164 sync_core.py, on hold per D1), WARNING 5 (4 by design for the remote-validation profile; notify-marketplace.yml keeps vendor/** instead of hooks/**). Security: RC-164 plus semgrep MINOR #287 and tirith WARNING #288 upstream. Open: wait for the ai-maestro-janitor session's install-mechanism decision, then implement D1 or take the new option to the owner; the strict gate stays blocked until RC-164 and #287 clear. Push and release wait for the owner.
+NEXT ACTION (2026-11-28 06:50): per D6 (owner ordered the publish) sync_core.py --pull is removed, which clears RC-164; re-pinning has no tool until the shared mechanism exists. Publish of v0.1.4 in progress. Older status: done and committed (90d820b fixtures, ffb5471 gitignore, afbc72f README/drift/test). CPV 5.28.0 validate_plugin --strict now: CRITICAL 0, MAJOR 1 (RC-164 sync_core.py, on hold per D1), WARNING 5 (4 by design for the remote-validation profile; notify-marketplace.yml keeps vendor/** instead of hooks/**). Security: RC-164 plus semgrep MINOR #287 and tirith WARNING #288 upstream. Open: wait for the ai-maestro-janitor session's install-mechanism decision, then implement D1 or take the new option to the owner; the strict gate stays blocked until RC-164 and #287 clear. Push and release wait for the owner.
 
 ## Approval log
 
