@@ -9,6 +9,8 @@ __pycache__/
 /.janitor/
 
 # Added by CPV standardize
+# Keep !.claude/project/: it is the janitor PROJECT memory scope, tracked and pushed. Do not restore a bare .claude/ line
+# (cpv standardize writes one): new memory pages would be silently ignored. CPV accepts this form (claude-plugins-validation#120).
 .claude/*
 !.claude/project/
 .tldr/
