@@ -20,18 +20,18 @@ description: Audits the .gitignore of a git repo. Lists the files and folders gi
 1. List the candidates: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" [--repo PATH]`. Exit 3 means the list is not empty; exit 0 means "nothing to add", stop there.
 2. Show the numbered list to the user exactly as printed. Do not summarize, reorder or renumber it.
 3. Ask: "type the numbers to add, or ! followed by the numbers to leave out" (`all`, `1,3,5-7`, `!2,4`). Wait for the answer. Never apply without an answer.
-4. Apply exactly the answer, with the same `--repo` and flags as step 1 so the numbers match, and always pass the answer in single quotes (an unquoted `!` is history expansion in zsh and bash): `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" [--repo PATH] --apply '<answer>'`. Report the appended lines.
+4. Apply exactly the answer, with the same `--repo` and flags as step 1 so the numbers match, the list id from the last line of step 1 as `--expect`, and the answer always in single quotes (an unquoted `!` is history expansion in zsh and bash): `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" [--repo PATH] --apply '<answer>' --expect <list id>`. Exit 2 with "the list changed" means the repo changed since step 1: go back to step 1. Report the appended lines.
 5. If the output carries `git rm --cached -- <path>` lines, those files are already tracked and ignoring them does not untrack them. Show the lines and ask a second time whether to run them. Run each line (in the repo) only if the user confirms; the script never runs them.
 6. `--json` prints the list as JSON; `--no-secret-scan` skips the scanner.
 
 ## Output
 
-- List: one row per candidate, `N. pattern  [class]  matches: k  TRACKED  - reason`; a TRACKED row has a second indented line saying that adding the pattern will not untrack its files. `--json` prints `{"repo", "candidates": [{"number", "pattern", "class", "reason", "matches", "tracked", "tracked_matches"}]}`.
+- List: one row per candidate, `N. pattern  [class]  matches: k  TRACKED  - reason`; a TRACKED row has a second indented line saying that adding the pattern will not untrack its files; the last line is `list id: <id>`. Control, bidi and zero-width characters in file names are shown escaped. `--json` prints `{"repo", "list_id", "candidates": [{"number", "pattern", "class", "reason", "matches", "tracked", "tracked_matches"}]}`.
 - `--apply`: the lines appended to `.gitignore`, then the `git rm --cached` lines for chosen patterns that match tracked files. A pattern already in `.gitignore` is never duplicated. The secret check never prints a value, only the path and the kind.
 
 ## Error Handling
 
-Exit codes: 0 nothing to add (list) or applied, 1 git, file or scanner error, 2 usage error (a bad `--apply` value, `--json` with `--apply`), 3 candidates exist. A selection is `all`, numbers and ranges to include (`1,3,5-7`), or one `!` followed by numbers and ranges to leave out (`!2,4`); words, a mix of included and left-out items, 0, a number above the list size and a reversed range are usage errors and nothing is written.
+Exit codes: 0 nothing to add (list) or applied, 1 git, file or scanner error, 2 usage error (a bad `--apply` value, `--json` with `--apply`, `--expect` without `--apply`, or an `--expect` id that differs from the fresh list: the repo changed since the list was shown, so list it again and ask again), 3 candidates exist. A selection is `all`, numbers and ranges to include (`1,3,5-7`), or one `!` followed by numbers and ranges to leave out (`!2,4`); words, a mix of included and left-out items, 0, a number above the list size and a reversed range are usage errors and nothing is written.
 
 ## Examples
 
