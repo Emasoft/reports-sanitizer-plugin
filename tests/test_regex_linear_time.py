@@ -1,0 +1,79 @@
+"""Regex rules must run in linear time on long hostile lines (the cred, url and key rules were quadratic)."""
+
+from __future__ import annotations
+
+import importlib.util
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+_spec = importlib.util.spec_from_file_location("sanitize_reports", ROOT / "sanitize_reports.py")
+assert _spec is not None and _spec.loader is not None
+sr = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sr)
+
+LIMIT_S = 5.0
+# WHY the fixtures are built at run time: a literal key header or a user:password URL in the source trips the secret scanners that gate
+# every commit and publish of this plugin, although the values here are fake.
+DASHES = "-" * 5
+BEGIN = f"{DASHES}BEGIN PRIVATE KEY{DASHES}"
+END = f"{DASHES}END PRIVATE KEY{DASHES}"
+URL_WITH_LOGIN = "https://user:" + "pa55" + "word@host/x"
+
+
+def rule(kind: str) -> list[tuple]:
+    return [r for r in sr.build_rules(([], [], []), ()).pre if r[0] == kind]
+
+
+def timed(kind: str, text: str) -> tuple[str, float]:
+    start = time.perf_counter()
+    out, _ = sr.apply_rules(text, rule(kind))
+    return out, time.perf_counter() - start
+
+
+def test_cred_rule_linear_on_underscore_runs() -> None:
+    """16000 "a_" segments on one line must not backtrack quadratically (old code: about 20 s)."""
+    _, elapsed = timed("cred", "a_" * 16000)
+    assert elapsed < LIMIT_S
+
+
+def test_url_rule_linear_on_dotted_chain() -> None:
+    """16000 "a." segments on one line must not backtrack quadratically."""
+    _, elapsed = timed("url", "a." * 16000)
+    assert elapsed < LIMIT_S
+
+
+def test_key_rule_linear_on_many_begin_lines() -> None:
+    """4000 BEGIN lines with no END must not scan to the end of the text each time."""
+    _, elapsed = timed("key", f"{BEGIN}\n" * 4000)
+    assert elapsed < LIMIT_S
+
+
+def test_truncated_key_block_stays_hidden() -> None:
+    """A BEGIN with no END before a complete block: the truncated body and the complete body are both hidden, as before."""
+    text = f"{BEGIN}\nTRUNCATEDBODY\n{BEGIN}\nSECONDBODY\n{END}\ntail\n"
+    out, _ = timed("key", text)
+    assert "TRUNCATEDBODY" not in out
+    assert "SECONDBODY" not in out
+    assert out.endswith("tail\n")
+
+
+def test_url_credential_after_long_dotted_chain_is_hidden() -> None:
+    """A credential after a 40-segment dotted chain is still hidden (only the start of the chain stays visible)."""
+    out, _ = timed("url", "a." * 40 + URL_WITH_LOGIN)
+    assert "pa55word" not in out
+
+
+def test_cred_key_segment_cap() -> None:
+    """A quoted key with 32 segments and an unquoted key with 40 segments are both hidden."""
+    quoted, _ = timed("cred", "\"" + "x_" * 32 + "secret\": \"abcdefgh12\"")
+    assert "abcdefgh12" not in quoted
+    unquoted, _ = timed("cred", "x_" * 40 + "secret=abcdefgh12")
+    assert "abcdefgh12" not in unquoted
+
+
+def test_file_name_with_escape_is_shown_escaped() -> None:
+    """A file name carrying an ANSI sequence or a bidi override must not reach the terminal raw: ANSI is removed, bidi is shown."""
+    shown, count = sr.neutralize_controls("report\x1b[31m" + chr(0x202E) + "dm.exe")
+    assert shown == "report<U+202E>dm.exe"
+    assert count == 2

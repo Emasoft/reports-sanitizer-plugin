@@ -26,6 +26,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -34,11 +35,16 @@ from typing import NamedTuple
 # WHY a timeout on the git call: a git that hangs (an index lock, a stalled network filesystem) must stop the run with an
 # error, never wait forever. main turns the TimeoutExpired into its usual one-line error.
 GIT_TIMEOUT_S = 30
+# WHY a deadline on the shield bridge answer (same rule): base plus a share per payload byte; hardening, no stall has been observed.
+BRIDGE_TIMEOUT_BASE_S = 120
+BRIDGE_BYTES_PER_S = 1_000_000
 
 NUL_PROBE = 8192
 Repl = str | Callable[[re.Match[str]], str]
 
 PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL)
+# WHY a separate END pattern: apply_rules cuts the text at the last END marker before running PEM (see there), so BEGIN lines with no END cost nothing.
+PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 TOKENS = re.compile(
     r"(?<![A-Za-z0-9_-])(?:"
     r"sk-ant-[A-Za-z0-9_-]{10,}"
@@ -61,13 +67,17 @@ BEARER = re.compile(r"\b(Bearer)[ \t]+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-
 SSH = re.compile(r"(?:ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-nistp\d+)\s+AAAA[A-Za-z0-9+/=]+")
 # WHY the key quote group allows an escaped quote and the val group has a JSON-escaped literal first (TRDD-W8HNAI93, Emasoft/reports-sanitizer-plugin#2): inside a JSONL string a quoted value is written \"...\", and the plain-quote alternatives never matched it, so it stayed visible. The key group never captures a lone backslash.
 CRED = re.compile(
-    r"(?P<pre>(?<![A-Za-z0-9])(?P<q>\\\"|[\"\x27]?)(?:[A-Za-z0-9]+[_-])*"
+    # WHY {0,32} and not *: the unbounded repeat backtracked quadratically on one long line of _ or - joined runs (16 KB took 14 s). 32 segments keep every
+    # realistic key name; a quoted key with more than 32 segments before the keyword is no longer hidden (accepted).
+    r"(?P<pre>(?<![A-Za-z0-9])(?P<q>\\\"|[\"\x27]?)(?:[A-Za-z0-9]+[_-]){0,32}"
     r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret"
     r"|auth[_-]?token|cookie|session[_-]?key)(?P=q)\s*[:=]\s*)"
     r"(?P<val>\\\"[^\"\\\s]{8,}\\\"|\"[^\"\s]{8,}\"|\x27[^\x27\s]{8,}\x27|[^\s\"\x27,;]{8,})",
     re.IGNORECASE,
 )
-URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*)://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
+# WHY {0,31} and not *: same quadratic backtracking on long dotted chains. With the cap a credential after a long chain is still hidden (only the start of the
+# chain stays visible). No lookbehind: tested, it stops hiding the credential.
+URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]{0,31})://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 
@@ -167,7 +177,13 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
     users: set[str] = set(users_override)
     hosts: set[str] = set(hosts_override)
     if not users_override:
-        for u in (getpass.getuser(), os.path.basename(os.path.expanduser("~"))):
+        user_names = [os.path.basename(os.path.expanduser("~"))]
+        # WHY try: getuser raises when USER and LOGNAME are unset and the uid has no passwd entry (containers); the home basename still applies.
+        try:
+            user_names.append(getpass.getuser())
+        except (KeyError, OSError):
+            pass
+        for u in user_names:
             users.add(u)
     if not hosts_override:
         names = [socket.gethostname()]
@@ -280,6 +296,15 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
                 counts[kind] += 1
             return out
 
+        if rx is PEM:
+            # WHY cut at the last END marker: every BEGIN with no END after it scanned to the end of the text (quadratic on many BEGIN lines).
+            # A match can only end at an END marker, so cutting there gives the same matches. A body that cannot cross a second BEGIN was
+            # rejected: it leaves a truncated key block visible. No END marker: the old regex could not match either, text is unchanged.
+            end = 0
+            for m in PEM_END.finditer(text):
+                end = m.end()
+            text = rx.sub(wrapped, text[:end]) + text[end:]
+            continue
         text = rx.sub(wrapped, text)
     return text, counts
 
@@ -386,13 +411,31 @@ class Shield:
         # WHY an explicit check, not assert: bandit B101 (CI Mega-Linter), and an assert is gone under python -O.
         if proc.stdin is None or proc.stdout is None:
             raise RuntimeError("bun bridge started without stdin/stdout pipes")
+        payload = json.dumps(request) + "\n"
         try:
-            proc.stdin.write(json.dumps(request) + "\n")
+            proc.stdin.write(payload)
             proc.stdin.flush()
         except OSError as e:
             raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {exit_status(proc)})") from None
-        line = proc.stdout.readline()
+        # WHY a deadline: a hung child must stop the run with an error, never wait forever (same rule as GIT_TIMEOUT_S). The timer kills the
+        # child, which ends readline with an empty line; the Event tells that case apart (Timer.finished is also set by cancel()).
+        # Hardening: no stall has been observed.
+        deadline = BRIDGE_TIMEOUT_BASE_S + len(payload) / BRIDGE_BYTES_PER_S
+        expired = threading.Event()
+
+        def on_deadline() -> None:
+            expired.set()
+            proc.kill()
+
+        timer = threading.Timer(deadline, on_deadline)
+        timer.start()
+        try:
+            line = proc.stdout.readline()
+        finally:
+            timer.cancel()
         if not line:
+            if expired.is_set():
+                raise ShieldError(f"the shield process did not answer within {deadline:.0f} s")
             raise ShieldError(f"the shield process ended without an answer (exit status {exit_status(proc)})")
         try:
             resp = json.loads(line)
@@ -431,7 +474,8 @@ class Shield:
 # BOM is left alone, both pinned by tests/test_stdin_mode.py.
 # WHY the invisible ranges are built with chr() (TRDD-G3MYQGZ3): a literal zero-width or bidi character in this source
 # would be the very Trojan-source hazard the pass exists to expose, and ruff rejects it (PLE2502, PLE2515).
-INVISIBLE_RANGES = ((0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069))
+# WHY 0x180E and the tag block 0xE0000-0xE007F: the Mongolian vowel separator is invisible, and Unicode tag characters carry invisible text aimed at LLM readers.
+INVISIBLE_RANGES = ((0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069), (0xE0000, 0xE007F))
 # The third alternative is any ESC sequence that is not CSI or OSC: optional intermediates, then one final byte, so ESC 7
 # and ESC 8 (save and restore cursor) and ESC c (reset) are removed whole, not left behind as a visible escape plus a digit.
 ANSI_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]|\x9b[0-?]*[ -/]*[@-~]")
@@ -643,8 +687,12 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"no such file or directory: {t}")
 
     bun = shutil.which("bun")
-    if bun is None or not BRIDGE.is_file():
+    # WHY two messages: telling someone with a broken plugin copy to install bun sends them the wrong way (shield_scan_cli.py splits the same way).
+    if bun is None:
         print("sanitize-reports: bun is required (the secret shield core runs in bun): https://bun.sh", file=sys.stderr)
+        return 4
+    if not BRIDGE.is_file():
+        print(f"sanitize-reports: the shield bridge is missing: {BRIDGE} (the plugin copy is incomplete; reinstall it)", file=sys.stderr)
         return 4
 
     terms = identity_terms(args.extra, args.user, args.host)
@@ -662,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         files, walk_errors = collect(targets)
         for err in walk_errors:
             errors += 1
-            print(f"{err.filename}: error: {err.strerror or type(err).__name__}", file=sys.stderr)
+            print(f"{neutralize_controls(str(err.filename))[0]}: error: {err.strerror or type(err).__name__}", file=sys.stderr)
         for f in files:
             try:
                 if f.is_symlink() or not f.is_file():
@@ -688,13 +736,18 @@ def main(argv: list[str] | None = None) -> int:
                 file_records.append({"path": str(f), "replacements": n, "kinds": dict(sorted(counts.items()))})
                 if not args.json:
                     kind_list = ", ".join(sorted(counts))
-                    print(f"{f}: {n} replacements ({kind_list})")
+                    print(f"{neutralize_controls(str(f))[0]}: {n} replacements ({kind_list})")
             except OSError as e:
                 errors += 1
-                print(f"{f}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+                # WHY the name is neutralized: a file name can carry ESC, bidi or control characters that would reach the terminal.
+                print(f"{neutralize_controls(str(f))[0]}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
     except ShieldError as e:
         # Fail closed: the file being processed was not written.
         print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
+        # WHY the aborted list: with --json nothing reached stdout, so a caller could not tell which files were already rewritten in
+        # write mode. It goes to stderr; stdout stays empty on exit 4 as the module docstring says.
+        if args.json and file_records:
+            print(json.dumps({"aborted": True, "files": file_records}), file=sys.stderr)
         return 4
     finally:
         shield.close()
