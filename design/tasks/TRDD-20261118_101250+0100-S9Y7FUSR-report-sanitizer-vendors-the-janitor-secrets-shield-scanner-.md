@@ -1,10 +1,10 @@
 ---
 trdd-id: S9Y7FUSR
 title: report-sanitizer vendors the janitor secrets-shield scanner as a second command
-column: todo
+column: blocked
 status: tasked
 created: 2026-11-18T10:12:50+0100
-updated: 2026-11-27T08:35:25+0100
+updated: 2026-11-29T04:24:38+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -15,6 +15,10 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-18T10:12:50+0100
+blocked-by: [HFJT8QHV]
+blocker-probe: trddgrep --porcelain HFJT8QHV
+blocker-holds-if: not-match:HFJT8QHV\t(complete|cancelled|superseded)\t
+pre-block-column: todo
 ---
 
 # report-sanitizer vendors the janitor secrets-shield scanner as a second command
@@ -24,10 +28,11 @@ Owner goal 2026-11-15 (verbatim): "complete and improve the `~/Code/report-sanit
 ## Approval log
 
 - 2026-11-18T10:12:50+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T04:24:38+0100 — column → blocked by main-agent@report-sanitizer. goal shipped; parked until its docs child HFJT8QHV closes
 
 ## STATE
 
-D2 decided 2026-11-18 by the main agent: the vendored scanner reads SECRETS_SHIELD_SCAN_VERSION from the environment when set (details under ## Decisions); janitor commit aac4efb4.
+CURRENT (2026-11-29): the goal shipped. The six increments (UJNN6NN1, B2V8X1U8, KCU6MPCK, MQBHELFC, IJ9C8MBE, RMZBXBU1) are archived complete; shield_scan_cli.py (commit 8ea5028) is in releases v0.1.1 to v0.2.1 of Emasoft/reports-sanitizer-plugin; the core and scanner are vendored from Emasoft/secrets-shield-core (decision D8 superseded by TRDD-X0AU0JV7). The environment variable of D2 shipped under the name SHIELD_SCAN_VERSION, not SECRETS_SHIELD_SCAN_VERSION (renamed because the CPV skillaudit rule CRED_ENV_READ matches names containing SECRET). Open: only the docs child TRDD-HFJT8QHV (spec drift), blocked on Emasoft/ai-maestro#190, so this card is parked behind it. HISTORY: D2 decided 2026-11-18 (details under ## Decisions); janitor commit aac4efb4.
 
 ## Decisions
 

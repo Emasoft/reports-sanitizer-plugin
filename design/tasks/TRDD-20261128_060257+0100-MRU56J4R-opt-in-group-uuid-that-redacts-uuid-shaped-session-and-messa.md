@@ -1,10 +1,10 @@
 ---
 trdd-id: MRU56J4R
 title: opt-in group uuid that redacts UUID-shaped session and message ids (issue 1)
-column: backburner
+column: human_review
 status: tasked
 created: 2026-11-28T06:02:57+0100
-updated: 2026-11-28T06:02:58+0100
+updated: 2026-11-29T04:24:12+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-28T06:02:57+0100
+implementation-commits: [eca9896]
 ---
 
 # opt-in group uuid that redacts UUID-shaped session and message ids (issue 1)
@@ -22,7 +23,19 @@ approval-datetime: 2026-11-28T06:02:57+0100
 ## Approval log
 
 - 2026-11-28T06:02:57+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T04:24:12+0100 — column → human_review by main-agent@report-sanitizer. implemented and committed (eca9896); only the release box is open, which needs the owner's publish go-ahead
 
 ## Source
 
 Requested 2026-11-28 by the Claude session "Fix CLI parsing of config paths that start with --" in Emasoft/reports-sanitizer-plugin#1: tracked reports carried transcript message ids (id=<uuid>:0), trufflehog's NpmToken detector flagged them and blocked a release, and sanitize-reports changed 0 lines, so 35 --extra flags were needed. Ask: --group uuid. Not assigned by the owner yet (RULE 1): parked in backburner.
+
+## Acceptance
+
+- [x] --group uuid hides 8-4-4-4-12 hex ids as [REDACTED UUID], kind uuid, off by default (sanitize_reports.py, commit eca9896)
+- [x] tests test_s to test_w in tests/test_groups.py pass (25 passed), plus test_shield_marker, test_skill_doc and test_stdin_mode; ruff, mypy, trufflehog and UBS clean
+- [x] README and SKILL.md document the group; the spec waits on TRDD-HFJT8QHV
+- [ ] released in a new version, then issue Emasoft/reports-sanitizer-plugin#1 answered and closed (needs the owner's go-ahead to publish)
+
+## Decisions
+
+2026-11-29 by main-agent@report-sanitizer, on the owner order "complete all TRDDs": (1) post rule run between marker spans, because a secret-shield marker carries a UUID in its ID field that restore parses; (2) label [REDACTED UUID], not the issue's [REDACTED-UUID], because PROTECT matches only the space form, so a second run keeps the label out of the shield; (3) a letter or digit next to the id stops the match, a dash or underscore does not, so agent-<uuid>.jsonl is hidden and in a longer dashed hex chain only the 8-4-4-4-12 run is hidden; (4) a UUID an earlier rule already hid (token: <uuid>) counts under that rule's kind, measured on a mixed and an all-digit UUID, both cred.
