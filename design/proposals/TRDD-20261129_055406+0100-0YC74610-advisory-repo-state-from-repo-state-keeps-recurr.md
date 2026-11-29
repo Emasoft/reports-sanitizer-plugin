@@ -1,9 +1,9 @@
 ---
 trdd-id: 0YC74610
 title: ADVISORY-REPO-STATE from repo-state keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-29T05:54:06+0100
-updated: 2026-11-29T05:54:06+0100
+updated: 2026-11-29T12:46:16+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-REPO-STATE, repo-state]
 ticket-dedupe-key: LEDGER:ADVISORY-REPO-STATE:repo-state
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-REPO-STATE from repo-state keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -56,3 +57,7 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+
+## Approval log
+
+- 2026-11-29T12:46:16+0100 — REFUSED by main-agent@report-sanitizer. The condition is intended. Docs and card commits wait for the next release, so commits in no release are the normal state between releases. The only fix would be a release made to silence the advisory. Refused under the owner's 2026-11-29 order to decide on verified facts.
