@@ -1,10 +1,10 @@
 ---
 trdd-id: W8HNAI93
 title: cred rule keeps JSON escapes intact and skips code expressions (legacy issue 1)
-column: todo
+column: human_review
 status: tasked
 created: 2026-11-29T06:25:44+0100
-updated: 2026-11-29T06:29:40+0100
+updated: 2026-11-29T06:36:44+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -17,6 +17,7 @@ approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-29T06:25:44+0100
 release-via: publish
 relevant-rules: []
+implementation-commits: [392ce4b]
 ---
 
 # cred rule keeps JSON escapes intact and skips code expressions (legacy issue 1)
@@ -24,6 +25,7 @@ relevant-rules: []
 ## Approval log
 
 - 2026-11-29T06:25:44+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T06:36:44+0100 — column → human_review by main-agent@report-sanitizer. fixed in 392ce4b with tests, spec rule c in d2dfac6; only the release box is open
 
 ## Source
 
@@ -36,8 +38,8 @@ REVIEWED DESIGN (2026-11-29, after an adversarial review and a probe of the shie
 
 ## Acceptance
 
-- [ ] the issue reproducer stays valid JSON and is not redacted (code expression)
-- [ ] an escaped-quoted literal inside a JSON string is redacted and the line still parses; an escaped-quoted key form too
-- [ ] existing cred tests pass unchanged; new tests in tests/ cover each case with a JSONL line that must parse after redaction
-- [ ] README rule c and the --help text match; the spec rule c waits for the specgrep document edit (TRDD-HFJT8QHV)
+- [x] the issue reproducer stays valid JSON and is not redacted (code expression)
+- [x] an escaped-quoted literal inside a JSON string is redacted and the line still parses; an escaped-quoted key form too
+- [x] existing cred tests pass unchanged; new tests in tests/ cover each case with a JSONL line that must parse after redaction
+- [x] README rule c and the --help text match; spec rule c too, made with specgrep edit --path (d2dfac6)
 - [ ] released, then Emasoft/report-sanitizer#1 answered and closed
