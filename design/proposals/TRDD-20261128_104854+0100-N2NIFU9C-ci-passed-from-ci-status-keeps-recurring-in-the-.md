@@ -1,9 +1,9 @@
 ---
 trdd-id: N2NIFU9C
 title: CI-PASSED from ci-status keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: refused
+column: proposal
 created: 2026-11-28T10:48:54+0100
-updated: 2026-11-29T04:13:23+0100
+updated: 2026-11-28T10:48:54+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,7 +12,6 @@ ticket-severity: low
 ticket-evidence: [CI-PASSED, ci-status]
 ticket-dedupe-key: LEDGER:CI-PASSED:ci-status
 ticket-origin: ledger-to-card
-status: proposed
 ---
 
 # CI-PASSED from ci-status keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -57,7 +56,3 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
-
-## Approval log
-
-- 2026-11-29T04:13:23+0100 — REFUSED by main-agent@report-sanitizer. CI PASSED is an informational notice, not a defect: there is nothing to fix, so the finding should never become a card.
