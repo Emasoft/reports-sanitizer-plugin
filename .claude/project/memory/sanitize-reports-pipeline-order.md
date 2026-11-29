@@ -23,6 +23,11 @@ Order in sanitize_reports.py sanitize_text, read in the code on 2026-11-29 (line
 A new opt-in group is a name in the GROUPS tuple plus a Rule in the stage list where it must run: group_rules feeds the pre list, while uuid is added to the post list. Carried from TRDD-MRU56J4R decisions (1) and (2), not re-read in the code: a secret-shield marker in input text carries a UUID in its id field that restore parses, which is why uuid must skip marker spans; and the label is [REDACTED UUID] with a space because PROTECT matches only the space form, so a second run is a fixed point. A letter or digit next to the id stops the match, a dash or underscore does not. The parked-marker nonce secrets.token_hex(6) must never look like a UUID.
 
 
+
+^ATOM-QFQ6-EYIP [desc: "sanitize-reports regex slow on a long line: CRED, URL_LOGIN and PEM were quadratic; fixed by caps and a PEM cut at the last END marker", keywords: sanitize-reports_hangs_on_a_long_line regex_slow_on_one_long_line quadratic_backtracking redos_in_cred_rule url_login_slow_on_dotted_chain pem_slow_with_many_begin_lines pem_cut_at_last_end_marker cred_prefix_cap_32 url_scheme_cap_32 test_regex_linear_time fix_that_stops_redacting lookbehind_loses_credential, ocd: 2026-11-29, lmd: 2026-11-29]
+
+Measured 2026-11-29: CRED took 14 s on one 16 KB line of a_ repeats (one run, loaded host). Fixed in 3898ec6: the CRED key prefix is capped at 32 segments (a quoted key with more segments before the keyword is no longer hidden, accepted); the URL_LOGIN scheme is capped at 32 characters with \b kept (the start of a long chain stays visible, the credential is still hidden); PEM keeps its pattern and apply_rules runs it only up to the end of the last END marker, which gives the same matches. Two rejected candidates, both tested: a lookbehind anchor on URL_LOGIN stops hiding a credential after a long dotted chain, and a PEM body that cannot cross a second BEGIN leaves a truncated key block visible. tests/test_regex_linear_time.py pins speed and these cases; its fixtures are built at run time because a literal key header or user:password URL trips the commit secret gate.
+
 ## See also
 
 - (none yet)
