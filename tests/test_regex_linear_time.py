@@ -38,14 +38,14 @@ def test_cred_rule_linear_on_underscore_runs() -> None:
 
 
 def test_url_rule_linear_on_dotted_chain() -> None:
-    """16000 "a." segments on one line must not backtrack quadratically."""
-    _, elapsed = timed("url", "a." * 16000)
+    """64000 "a." segments on one line must not backtrack quadratically (old code: over 5 s; 16000 took only 1.4 s, too little to fail)."""
+    _, elapsed = timed("url", "a." * 64000)
     assert elapsed < LIMIT_S
 
 
 def test_key_rule_linear_on_many_begin_lines() -> None:
-    """4000 BEGIN lines with no END must not scan to the end of the text each time."""
-    _, elapsed = timed("key", f"{BEGIN}\n" * 4000)
+    """16000 BEGIN lines with no END must not scan to the end of the text each time (4000 took only 1.6 s on the old code, too little to fail)."""
+    _, elapsed = timed("key", f"{BEGIN}\n" * 16000)
     assert elapsed < LIMIT_S
 
 
