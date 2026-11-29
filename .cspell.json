@@ -533,6 +533,12 @@
     "ZWSP",
     "ZXJLZ",
     "worktrees",
-    "delenv"
+    "delenv",
+    "capsys",
+    "fixtureuser",
+    "fixturehost",
+    "TRUNCATEDBODY",
+    "SECONDBODY",
+    "networ"
   ]
 }
