@@ -1,6 +1,6 @@
 {
   "name": "reports-sanitizer",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Redact secrets, private paths, identity terms and terminal control characters from report files and folders with a plain script (no LLM tokens), using the same secrets-shield engine as ai-maestro-janitor. Also runs the vendored secrets-shield folder scanner.",
   "author": {
     "name": "Emasoft",

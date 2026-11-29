@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.2] — 2026-11-29
+
+### Bug Fixes
+
+- **publish:** Ship cpv_network_resilience.py so release pushes retry (c7e3398)
+- **cspell:** Ignore git-cliff commit hashes in parentheses (b7826bb)
+
+### Documentation
+
+- Close TRDD-W8HNAI93, released in v0.3.1 and legacy issue 1 closed (b10a504)
+- Withdraw janitor proposal 7R6M6PLL, the memorize-nudge finding is gone (1ca039a)
 ## [0.3.1] — 2026-11-29
 
 ### Bug Fixes
@@ -34,6 +45,7 @@ All notable changes to this project will be documented in this file.
 
 - WHY comment on the .claude/ ignore lines (28680f6)
 - Correct the .claude/ ignore comment to what was measured (998fa17)
+- Bump version to 0.3.1 (b37264e)
 ## [0.3.0] — 2026-11-29
 
 ### Documentation
