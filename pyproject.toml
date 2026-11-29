@@ -4,9 +4,8 @@ version = "0.3.2"
 description = "Redact secrets, private paths and identity from report folders"
 requires-python = ">=3.12"
 license = "MIT"
-
-[project.scripts]
-shield-scan = "shield_scan_cli:main"
+# WHY no [project.scripts]: with no build-system uv installs no entry point, so the shield-scan entry it declared was never created.
+# The scripts run as `uv run <script>` (each carries a PEP 723 header); README "Install globally" covers a clone.
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
