@@ -1,0 +1,13 @@
+#!/bin/sh
+# WHY $HOME and not an absolute path: this hooks folder is tracked in a public repo, so a
+# hardcoded /Users/<name>/... path leaked the owner's username and failed every commit on a
+# clone. The janitor recognises its gate by the shield-hook-stub.py name in this file.
+# A clone without the janitor plugin has no stub: warn and let the commit through, since the
+# gate is the owner's local tool. On the owner's machine the janitor's ensure check reports a
+# missing stub as a missing gate, so a vanished stub does not go unnoticed.
+stub="$HOME/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/shield-hook-stub.py"
+if [ -x "$stub" ]; then
+    "$stub" || exit $?
+else
+    echo "pre-commit: janitor shield-hook-stub.py not found; secret-shield gate skipped" >&2
+fi
