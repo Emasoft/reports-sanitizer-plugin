@@ -4,7 +4,7 @@ title: report-sanitizer vendors the janitor secrets-shield scanner as a second c
 column: blocked
 status: tasked
 created: 2026-11-18T10:12:50+0100
-updated: 2026-11-29T04:24:38+0100
+updated: 2026-11-29T06:22:19+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -33,6 +33,7 @@ Owner goal 2026-11-15 (verbatim): "complete and improve the `~/Code/report-sanit
 ## STATE
 
 CURRENT (2026-11-29): the goal shipped. The six increments (UJNN6NN1, B2V8X1U8, KCU6MPCK, MQBHELFC, IJ9C8MBE, RMZBXBU1) are archived complete; shield_scan_cli.py (commit 8ea5028) is in releases v0.1.1 to v0.2.1 of Emasoft/reports-sanitizer-plugin; the core and scanner are vendored from Emasoft/secrets-shield-core (decision D8 superseded by TRDD-X0AU0JV7). The environment variable of D2 shipped under the name SHIELD_SCAN_VERSION, not SECRETS_SHIELD_SCAN_VERSION (renamed because the CPV skillaudit rule CRED_ENV_READ matches names containing SECRET). Open: only the docs child TRDD-HFJT8QHV (spec drift), blocked on Emasoft/ai-maestro#190, so this card is parked behind it. HISTORY: D2 decided 2026-11-18 (details under ## Decisions); janitor commit aac4efb4.
+2026-11-29 UPDATE: Emasoft/ai-maestro#190 was transferred, on the owner's order, to Emasoft/3-pillars-tasks-management#1 (that plugin now owns trddgrep, prrdgrep, specgrep and the specs); the owner chose to implement the missing specgrep verb there on a branch with a PR. Read every #190 above as that issue.
 
 ## Decisions
 

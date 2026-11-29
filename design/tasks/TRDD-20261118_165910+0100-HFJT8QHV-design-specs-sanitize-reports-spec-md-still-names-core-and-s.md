@@ -4,7 +4,7 @@ title: design/specs/sanitize-reports-spec.md still names core/ and specgrep cann
 column: blocked
 status: tasked
 created: 2026-11-18T16:59:10+0100
-updated: 2026-11-29T04:03:33+0100
+updated: 2026-11-29T06:22:18+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: docs
@@ -16,10 +16,10 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-18T16:59:10+0100
 parent-trdd: S9Y7FUSR
-unblock-when: [issue:Emasoft/ai-maestro#190 closed]
-blocked-by: [gh:Emasoft/ai-maestro#190]
+unblock-when: [issue:Emasoft/3-pillars-tasks-management#1 closed]
+blocked-by: [gh:Emasoft/3-pillars-tasks-management#1]
 pre-block-column: backburner
-blocker-probe: gh issue view 190 --repo Emasoft/ai-maestro --json state --jq .state
+blocker-probe: gh issue view 1 --repo Emasoft/3-pillars-tasks-management --json state --jq .state
 blocker-holds-if: not-match:^CLOSED$
 ---
 
@@ -35,3 +35,4 @@ Lines 7 and 24 of design/specs/sanitize-reports-spec.md still name core/. Line 7
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-29
 
 CURRENT (2026-11-29): blocked on Emasoft/ai-maestro#190 (filed this day): specgrep has no verb that edits a spec with 0 records and none that adds a record, and its help forbids hand edits (PRRD G12.1). The target paths in the body were corrected the same day (vendor/secrets-shield-core/, not hooks/secret-shield/). trddgrep lint reports BLOCKER-RELEASED on this card: that is a false positive of the doctor, already filed as Emasoft/ai-maestro#188 (a card blocked only by a gh: issue reads as released). NEXT ACTION: when the probe prints CLOSED, restore the card to backburner and make the three spec edits with the new verb. Alternative only on an explicit owner ruling: a one-time fastedit edit of the spec.
+2026-11-29 UPDATE: Emasoft/ai-maestro#190 was transferred, on the owner's order, to Emasoft/3-pillars-tasks-management#1 (that plugin now owns trddgrep, prrdgrep, specgrep and the specs); the owner chose to implement the missing specgrep verb there on a branch with a PR. Read every #190 above as that issue.
