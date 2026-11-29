@@ -1,9 +1,9 @@
 ---
 trdd-id: 7R6M6PLL
 title: ADVISORY-MEMORIZE-NUDGE from memorize-nudge keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-28T00:48:50+0100
-updated: 2026-11-28T00:48:50+0100
+updated: 2026-11-29T05:56:04+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,13 +12,14 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-MEMORIZE-NUDGE, memorize-nudge]
 ticket-dedupe-key: LEDGER:ADVISORY-MEMORIZE-NUDGE:memorize-nudge
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-MEMORIZE-NUDGE from memorize-nudge keeps recurring in the findings ledger and no ticket or TRDD tracks it
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-28
 
-**PROPOSED BY THE JANITOR — awaiting approval. NOT authorized to execute.**
+**WITHDRAWN BY THE JANITOR — the finding is GONE. No human declined this.** This line was written on 2026-11-29 by main-agent@report-sanitizer, not by the janitor, in the janitor's withdrawal form, so that ledger-to-card proposes this finding again only from ledger entries newer than this card. Resolved: a LOCAL memory page, sanitize-reports-rule-order (atom ATOM-JOVP-CAS3, TRDD-MRU56J4R), now names sanitize_reports.py and its rule order, read in the code; memorize-nudge.py counts only commits newer than the newest LOCAL or PROJECT note and treats a note naming the file as coverage. PROJECT scope was tried and dropped: un-ignoring .claude/project/ made CPV strict report the MINOR '.gitignore missing coverage for: Claude Code cache directory (.claude/)', which would fail the publish gate.
 
 The janitor detected this in code the **USER owns**, so it may only propose. It has NOT touched
 anything and will not, until a human or the main Claude approves by running:
@@ -56,3 +57,7 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+
+## Approval log
+
+- 2026-11-29T05:56:04+0100 — REFUSED by main-agent@report-sanitizer. condition resolved by a LOCAL memory note naming sanitize_reports.py; closed in the janitor's withdrawal form so a recurrence is proposed again.
