@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import json
 import os
 import shutil
 import stat
@@ -116,6 +117,58 @@ def test_c_credential_assignments(tmp_path: Path) -> None:
     assert "token: [REDACTED]" in out
     assert "password: yourpasswordhere" in out  # unquoted, letters only: not a credential shape
     assert "hunter2" not in out
+
+
+def test_c_jsonl_code_call_is_not_a_value(tmp_path: Path) -> None:
+    """Rule c: a code call after token = inside a JSONL string stays and the line still parses (TRDD-W8HNAI93)."""
+    text = "const token = randomBytes(32).toString(\"hex\");"
+    line = json.dumps({"t": text})
+    out = sanitize(tmp_path, line + "\n")
+    assert out == line + "\n"
+    assert json.loads(out)["t"] == text
+
+
+def test_c_jsonl_escaped_quoted_value_is_hidden(tmp_path: Path) -> None:
+    """Rule c: a JSON-escaped quoted value is hidden, its escapes are kept and the line parses (TRDD-W8HNAI93)."""
+    out = sanitize(tmp_path, json.dumps({"t": "password = \"hunter2hunter2\" and more"}) + "\n")
+    assert "hunter2" not in out
+    assert json.loads(out)["t"] == "password = \"[REDACTED]\" and more"
+
+
+def test_c_jsonl_escaped_key_and_value_is_hidden(tmp_path: Path) -> None:
+    """Rule c: an escaped-quote key with an escaped-quote value is hidden and the line parses (TRDD-W8HNAI93)."""
+    out = sanitize(tmp_path, json.dumps({"t": "{\"password\": \"hunter2hunter2\"}"}) + "\n")
+    assert "hunter2" not in out
+    assert json.loads(out)["t"] == "{\"password\": \"[REDACTED]\"}"
+
+
+def test_c_jsonl_value_ending_in_escaped_backslash(tmp_path: Path) -> None:
+    """Rule c: a value ending in a backslash before the closing JSON quote is hidden and the line parses (TRDD-W8HNAI93)."""
+    out = sanitize(tmp_path, json.dumps({"t": "token=abc123def4567\\"}) + "\n")
+    assert "abc123def4567" not in out
+    assert json.loads(out)["t"] == "token=[REDACTED]\\"
+
+
+def test_c_jsonl_escaped_value_is_a_fixed_point(tmp_path: Path) -> None:
+    """Rule c: a second run over the escaped-value case gives byte-identical output (TRDD-W8HNAI93)."""
+    f = tmp_path / "r.jsonl"
+    f.write_text(json.dumps({"t": "password = \"hunter2hunter2\" and more"}) + "\n", encoding="utf-8")
+    assert run(str(f)).returncode == 0
+    first = f.read_bytes()
+    assert run(str(f)).returncode == 0
+    assert f.read_bytes() == first
+
+
+def test_c_unquoted_values_still_hidden_as_before(tmp_path: Path) -> None:
+    """Rule c: a value with a paren inside, a backslash path and a plain key are still hidden (TRDD-W8HNAI93)."""
+    out = sanitize(tmp_path, "secret=p@ss(w0rd)1234\npassword=C:\\Users\\x\\pw123456\napi_key=abc123def456ghi\n")
+    assert out == "secret=[REDACTED]\npassword=[REDACTED]\napi_key=[REDACTED]\n"
+
+
+def test_c_call_after_key_stays(tmp_path: Path) -> None:
+    """Rule c: a function call after token = is code, not a value (TRDD-W8HNAI93)."""
+    out = sanitize(tmp_path, "token = getToken2(x)\n")
+    assert out == "token = getToken2(x)\n"
 
 
 def test_d_url_login(tmp_path: Path) -> None:
