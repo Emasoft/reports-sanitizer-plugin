@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.3] — 2026-11-29
+
+### Bug Fixes
+
+- **hooks:** Fail the commit when the janitor is installed but its gate stub is missing (3e4ee64)
+- **hooks:** Tell a non-executable janitor stub apart from a missing one (7599103)
+- **sanitize:** Linear-time cred, url and key rules; bridge deadline; safer output (3898ec6)
+- **audit:** 3.12 headers, scanner errors as messages, --expect list id, safe names (f365c35)
+
+### Documentation
+
+- **sanitize:** Cite the transferred issue, the old repo is deleted (09e0d29)
+- Refuse janitor proposal TRDD-0YC74610, unreleased commits are intended (92a8f6e)
+- **memory:** Publish.py needs cpv_network_resilience.py (4fb4945)
+- **memory:** Drop the PROJECT page link down to a LOCAL page (15b0d0e)
+- **readme:** Exit 4 causes, aborted JSON, install from a clone, --expect list id (5a1ad22)
+- **skill:** Sanitize-reports exit 4 causes and the scan findings file (b86ff01)
+- **skill:** Gitignore-audit passes the list id to --apply as --expect (7b856bb)
+- Cancel janitor proposal TRDD-ONMZLICE, its condition is resolved (5196875)
+- **memory:** Record the linear-time regex fix and the rejected candidates (590c07d)
+- **skill:** Do not claim every scan run writes a findings file (853d73a)
+- **readme:** The bridge deadline grows with request characters, not input MB (d9ef6aa)
+
+### Miscellaneous Tasks
+
+- **hooks:** Run the janitor secret-shield gate in pre-commit (428e746)
+- **cspell:** Words of the new tests and a cut-off word in a janitor card (b61086c)
+
+### Styling
+
+- **hooks:** Indent pre-commit with tabs (shfmt) (18a7325)
+
+### Testing
+
+- **sanitize:** Pin the missing-bridge message and the getuser fallback (d099c1c)
+- **sanitize:** Make the url and key timing tests fail on the old code (303b2ae)
+- **sanitize:** Keep real identity out of the missing-bridge test (d89b46c)
+
+### Build
+
+- Drop the shield-scan entry point that was never installed (e239955)
 ## [0.3.2] — 2026-11-29
 
 ### Bug Fixes
@@ -13,6 +54,10 @@ All notable changes to this project will be documented in this file.
 
 - Close TRDD-W8HNAI93, released in v0.3.1 and legacy issue 1 closed (b10a504)
 - Withdraw janitor proposal 7R6M6PLL, the memorize-nudge finding is gone (1ca039a)
+
+### Miscellaneous Tasks
+
+- Bump version to 0.3.2 (45e9656)
 ## [0.3.1] — 2026-11-29
 
 ### Bug Fixes

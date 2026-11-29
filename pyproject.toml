@@ -1,6 +1,6 @@
 [project]
 name = "report-sanitizer"
-version = "0.3.2"
+version = "0.3.3"
 description = "Redact secrets, private paths and identity from report folders"
 requires-python = ">=3.12"
 license = "MIT"
