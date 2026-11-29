@@ -180,3 +180,36 @@ def test_skill_doc_frontmatter_names_gitignore_audit() -> None:
     fields = dict(line.split(":", 1) for line in lines[1:end])
     assert fields["name"].strip() == "gitignore-audit"
     assert fields["description"].strip()
+
+
+def test_apply_with_wrong_expect_exits_2_and_writes_nothing(tmp_path: Path) -> None:
+    """--apply --expect with a list id that is not the fresh list's exits 2 and leaves .gitignore unchanged."""
+    repo = make_repo(tmp_path, {".gitignore": "keep\n", "a.log": "x\n"})
+    done = run(repo, "--no-secret-scan", "--apply", "all", "--expect", "000000000000")
+    assert done.returncode == 2
+    assert "the list changed since it was shown" in done.stderr
+    assert (repo / ".gitignore").read_text(encoding="utf-8") == "keep\n"
+
+
+def test_apply_with_right_expect_succeeds(tmp_path: Path) -> None:
+    """The list_id of --json, passed as --expect, lets --apply write."""
+    repo = make_repo(tmp_path, {"a.log": "x\n"})
+    list_id = json.loads(run(repo, "--json", "--no-secret-scan").stdout)["list_id"]
+    done = run(repo, "--no-secret-scan", "--apply", "all", "--expect", list_id)
+    assert done.returncode == 0, done.stderr
+    assert (repo / ".gitignore").read_text(encoding="utf-8") == "*.log\n"
+
+
+def test_shown_escapes_control_and_bidi_characters() -> None:
+    """shown() makes ESC and bidi characters visible and leaves plain text alone."""
+    assert audit.shown("\x1b[31m") == "\\x1b[31m"
+    assert audit.shown("a" + chr(0x202E) + "b") == "a<U+202E>b"
+    assert audit.shown("plain-name.txt") == "plain-name.txt"
+
+
+def test_expect_without_apply_exits_2(tmp_path: Path) -> None:
+    """--expect alone is refused: a silently ignored id would look like a checked list."""
+    repo = make_repo(tmp_path, {"a.log": "x\n"})
+    done = run(repo, "--no-secret-scan", "--expect", "000000000000")
+    assert done.returncode == 2
+    assert "--expect needs --apply" in done.stderr

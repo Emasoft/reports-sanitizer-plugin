@@ -1,4 +1,9 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+# WHY this header: a stock macOS python3 (3.9) died on this file with ModuleNotFoundError and exit 1, which this command defines as "findings"; uv picks a 3.12+ python.
 """shield-scan: runs the vendored secrets-shield scanner (vendor/secrets-shield-core/scan/scan.ts) under bun.
 
 Every argument goes to scan.ts untouched and the exit code is its own: 0 clean, 1 findings, 2 usage or fatal error, 3 incomplete scan.

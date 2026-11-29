@@ -1,7 +1,12 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+# WHY this header: its scan child shield_scan_cli.py needs 3.12; a stock macOS python3 (3.9) died on it with ModuleNotFoundError and exit 1, which that command defines as "findings".
 """gitignore-audit: lists files the .gitignore of a git repo should cover and appends the patterns the user picks by number.
 
-Usage: uv run --no-project gitignore_audit.py [--repo PATH] [--json] [--apply SELECTION] [--no-secret-scan]
+Usage: uv run --no-project gitignore_audit.py [--repo PATH] [--json] [--apply SELECTION [--expect ID]] [--no-secret-scan]
 Candidates are files git does not ignore (tracked, and untracked-not-ignored) that match a private or generated class (CLASS_TABLE),
 plus untracked files in which the vendored secrets-shield scanner finds a secret (exact-path patterns; only the path and the kind are shown).
 SELECTION: `all`, numbers and ranges to include (`1,3,5-7`), or one `!` followed by numbers and ranges to leave out (`--apply '!2,4'` = every row but 2 and 4). Always quote it: an unquoted `!` is history expansion in an interactive zsh or bash.
@@ -13,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -173,6 +179,23 @@ def exact_pattern(path: str) -> str:
         escaped = escaped[:-1] + "\\ "
     return "/" + escaped
 
+def _char_class(*ranges: tuple[int, int]) -> str:
+    # Built with chr() so this source holds no invisible character itself.
+    return "[" + "".join(re.escape(chr(low)) + "-" + re.escape(chr(high)) for low, high in ranges) + "]"
+
+# WHY: a crafted untracked file name could put ESC or bidi characters in the terminal and in the list the caller relays verbatim.
+# C0/C1 controls, zero-width and bidi marks (U+200B-200F, U+202A-202E, U+2060-2064, U+2066-2069).
+UNSAFE_CHARS = re.compile(_char_class((0x00, 0x1F), (0x7F, 0x9F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069)))
+
+def shown(text: str) -> str:
+    """text with every control, bidi and zero-width character made visible: `\\xNN` below U+0100, `<U+NNNN>` above."""
+    return UNSAFE_CHARS.sub(lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 0x100 else f"<U+{ord(m.group()):04X}>", text)
+
+def list_id(candidates: list[Candidate]) -> str:
+    # WHY: --apply rebuilds the list from a fresh scan and maps the numbers onto it, so a changed repo could append the wrong patterns; the id lets --expect refuse that.
+    payload = json.dumps([[c.number, c.pattern, c.cls, sorted(c.paths)] for c in candidates])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+
 
 def is_scannable(repo: Path, rel: str) -> bool:
     full = repo / rel
@@ -195,10 +218,14 @@ def scan_secrets(repo: Path, files: list[str]) -> dict[str, list[str]]:
     work = Path(tempfile.mkdtemp(prefix="gitignore-audit-"))
     try:
         tree = work / "tree"
-        for rel in files:
-            dest = tree / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(repo / rel, dest)
+        # WHY the OSError wrap: a file that vanished or is unreadable escaped main (which catches only UsageError and AuditError) as a traceback, exit 1, no message.
+        try:
+            for rel in files:
+                dest = tree / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(repo / rel, dest)
+        except OSError as e:
+            raise AuditError(f"cannot copy a file for the secret scan: {type(e).__name__}") from e
         out = work / "findings.jsonl"
         try:
             # ubs:ignore -- the timeout below is the bound; the child is shield_scan_cli.py of this plugin with absolute paths only
@@ -212,18 +239,35 @@ def scan_secrets(repo: Path, files: list[str]) -> dict[str, list[str]]:
             raise AuditError(f"the secret scan failed with exit {proc.returncode}: {proc.stderr.strip()}")
         if proc.returncode == SCAN_INCOMPLETE:
             print("gitignore-audit: warning: the secret scan was incomplete, some files were not checked", file=sys.stderr)
+        # WHY the exists check: a clean scan may write no findings file; but "findings" with no file is a broken scan that must not read as clean.
+        if not out.exists():
+            if proc.returncode == SCAN_FINDINGS:
+                raise AuditError("the secret scan reported findings but wrote no findings file")
+            return {}
+        try:
+            text = out.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise AuditError(f"cannot read the findings file of the secret scan: {type(e).__name__}") from e
         found: dict[str, set[str]] = {}
         real_tree = os.path.realpath(tree)
-        for line in out.read_text(encoding="utf-8").splitlines():
+        for line in text.splitlines():
             try:
                 record = json.loads(line)
             except json.JSONDecodeError as e:
                 raise AuditError("the findings file of the secret scan is not valid JSON") from e
+            # WHY the dict check: a line that is valid JSON but not an object would raise AttributeError on .get and escape main.
+            if not isinstance(record, dict):
+                raise AuditError("a line of the findings file of the secret scan is not a JSON object")
             if record.get("type") != "finding":
                 continue
-            raw = str(record["path"])
+            # WHY the KeyError wrap: a finding record without path or kind escaped main as a traceback.
+            try:
+                raw = str(record["path"])
+                kind = str(record["kind"])
+            except KeyError as e:
+                raise AuditError("a finding of the secret scan lacks path or kind") from e
             rel = os.path.relpath(raw, real_tree) if os.path.isabs(raw) else raw
-            found.setdefault(Path(rel).as_posix(), set()).add(str(record["kind"]))
+            found.setdefault(Path(rel).as_posix(), set()).add(kind)
         return {path: sorted(kinds) for path, kinds in found.items()}
     finally:
         shutil.rmtree(work)
@@ -253,6 +297,10 @@ def build_candidates(repo: Path, secret_scan: bool) -> list[Candidate]:
                 continue
             if "\n" in path:
                 print("gitignore-audit: warning: a file name with a newline cannot be written to .gitignore, skipped", file=sys.stderr)
+                continue
+            # WHY: a control or bidi character in an exact pattern would reach the terminal and the .gitignore; refused like a newline already is.
+            if shown(path) != path:
+                print("gitignore-audit: warning: a file name with a control or bidi character cannot be written to .gitignore, skipped", file=sys.stderr)
                 continue
             pattern = exact_pattern(path)
             if not pattern_present(pattern, lines):
@@ -294,9 +342,11 @@ def print_list(candidates: list[Candidate], repo: Path) -> None:
     print(f"gitignore-audit: {repo}")
     for row in candidates:
         tracked = "  TRACKED" if row.tracked_paths else ""
-        print(f"{row.number:>3}. {row.pattern}  [{row.cls}]  matches: {len(row.paths)}{tracked}  - {row.reason}")
+        # WHY shown(): the pattern may hold a file name taken from the repo (see UNSAFE_CHARS).
+        print(f"{row.number:>3}. {shown(row.pattern)}  [{row.cls}]  matches: {len(row.paths)}{tracked}  - {row.reason}")
         if row.tracked_paths:
             print(f"     already tracked: adding the pattern will not untrack {len(row.tracked_paths)} file(s); see the git rm --cached lines after --apply")
+    print(f"list id: {list_id(candidates)} (pass --expect {list_id(candidates)} with --apply)")
 
 
 def apply_selection(repo: Path, candidates: list[Candidate], selection: str) -> None:
@@ -319,12 +369,18 @@ def apply_selection(repo: Path, candidates: list[Candidate], selection: str) -> 
             raise AuditError(f"cannot write {gitignore}: {type(e).__name__}") from e
     print(f"appended to {gitignore}:" if added else "nothing appended: every chosen pattern is already in .gitignore")
     for line in added:
-        print(f"  {line}")
+        # WHY shown() on the printed lines: see UNSAFE_CHARS.
+        print(f"  {shown(line)}")
     tracked = sorted({p for item in chosen for p in item.tracked_paths})
     if tracked:
         print("tracked files matching the chosen patterns (the index is not touched; run these only after confirming):")
         for path in tracked:
-            print(f"git rm --cached -- {shlex.quote(path)}")
+            # WHY no command for an unsafe name: printed escaped, a git rm line would name a file that does not exist, and printed raw the
+            # name would reach the terminal; such a file is named, escaped, as something to untrack by hand.
+            if shown(path) != path:
+                print(f"# not runnable as shown (control or bidi characters in the name), untrack it by hand: {shown(path)}")
+            else:
+                print(f"git rm --cached -- {shlex.quote(path)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -333,14 +389,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the list as JSON")
     parser.add_argument("--apply", metavar="SELECTION", help="all | 1,3,5-7 (include) | !2,4 (every row but 2 and 4); quote it: --apply '!2,4'")
     parser.add_argument("--no-secret-scan", action="store_true", help="skip the secrets-shield check of untracked files")
+    parser.add_argument("--expect", metavar="ID", help="with --apply: the list id the list showed; refuses to write when the fresh list has another id")
     args = parser.parse_args(argv)  # exits 2 on a usage error
     if args.json and args.apply is not None:
         print("gitignore-audit: --json cannot be combined with --apply", file=sys.stderr)
+        return 2
+    # WHY: a silently ignored --expect would let the caller believe the list was checked.
+    if args.expect is not None and args.apply is None:
+        print("gitignore-audit: --expect needs --apply", file=sys.stderr)
         return 2
     try:
         repo = repo_toplevel(Path(args.repo) if args.repo else Path.cwd())
         candidates = build_candidates(repo, not args.no_secret_scan)
         if args.apply is not None:
+            # WHY: the numbers map onto a fresh scan; a changed repo could make them name other rows, so a given list id must still match.
+            if args.expect is not None and args.expect != list_id(candidates):
+                raise UsageError(f"the list changed since it was shown (list id {list_id(candidates)}, expected {args.expect}); list it again")
             apply_selection(repo, candidates, args.apply)
             return 0
     except UsageError as e:
@@ -350,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"gitignore-audit: {e}", file=sys.stderr)
         return 1
     if args.json:
-        print(json.dumps({"repo": str(repo), "candidates": [c.as_dict() for c in candidates]}, indent=2))
+        print(json.dumps({"repo": str(repo), "list_id": list_id(candidates), "candidates": [c.as_dict() for c in candidates]}, indent=2))
     elif candidates:
         print_list(candidates, repo)
     else:
