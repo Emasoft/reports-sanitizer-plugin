@@ -22,7 +22,8 @@ def test_missing_bridge_has_its_own_message(tmp_path: Path, monkeypatch: pytest.
     target = tmp_path / "r.md"
     target.write_text("plain text\n", encoding="utf-8")
     monkeypatch.setattr(sr, "BRIDGE", tmp_path / "no-such-bridge.ts")
-    assert sr.main(["--scan", str(target)]) == 4
+    # --user/--host keep the real account and host names out of the test process (README: fixture runs).
+    assert sr.main(["--scan", "--user", "fixtureuser", "--host", "fixturehost", str(target)]) == 4
     err = capsys.readouterr().err
     assert "the shield bridge is missing" in err
     assert "bun is required" not in err
