@@ -4,7 +4,7 @@ title: opt-in group uuid that redacts UUID-shaped session and message ids (issue
 column: human_review
 status: tasked
 created: 2026-11-28T06:02:57+0100
-updated: 2026-11-29T04:24:12+0100
+updated: 2026-11-29T04:26:37+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -16,6 +16,7 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-11-28T06:02:57+0100
 implementation-commits: [eca9896]
+release-via: publish
 ---
 
 # opt-in group uuid that redacts UUID-shaped session and message ids (issue 1)
@@ -39,3 +40,7 @@ Requested 2026-11-28 by the Claude session "Fix CLI parsing of config paths that
 ## Decisions
 
 2026-11-29 by main-agent@report-sanitizer, on the owner order "complete all TRDDs": (1) post rule run between marker spans, because a secret-shield marker carries a UUID in its ID field that restore parses; (2) label [REDACTED UUID], not the issue's [REDACTED-UUID], because PROTECT matches only the space form, so a second run keeps the label out of the shield; (3) a letter or digit next to the id stops the match, a dash or underscore does not, so agent-<uuid>.jsonl is hidden and in a longer dashed hex chain only the 8-4-4-4-12 run is hidden; (4) a UUID an earlier rule already hid (token: <uuid>) counts under that rule's kind, measured on a mixed and an all-digit UUID, both cred.
+
+## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-29
+
+CURRENT (2026-11-29): column human_review. The group is implemented in eca9896 with tests and docs; the line in ## Source that says the card is parked in backburner is history. The jump from backburner to human_review skipped todo to ai_review: the work was assigned by the owner order "complete all TRDDs", and the ai_review step was done by four adversarial review forks in that session, which read the change text and made no tool calls; the tests ran in worker runs. release-via is publish, so the path is complete, publish, published. NEXT ACTION: on the owner's go-ahead, move the card to complete, then to publish; preview the git-cliff changelog through cspell and run the release; answer issue Emasoft/reports-sanitizer-plugin#1 (stating the label [REDACTED UUID] and why it is not [REDACTED-UUID]) and close it; tick the release box and move the card to published. Check first whether a move to complete archives the card at once under release-via publish.
