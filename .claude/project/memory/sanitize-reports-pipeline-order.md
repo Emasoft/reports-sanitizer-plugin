@@ -25,7 +25,7 @@ A new opt-in group is a name in the GROUPS tuple plus a Rule in the stage list w
 
 ## See also
 
-- [[sanitize-reports-rule-order]]
+- (none yet)
 
 ## Notes and lessons learned
 
