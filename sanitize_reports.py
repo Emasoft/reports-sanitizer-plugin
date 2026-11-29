@@ -59,7 +59,7 @@ TOKENS = re.compile(
 # WHY [ \t]+ and not \s+ between Bearer and the value (TRDD-L1I0FP5T, same fix as janitor 9c9a2b30): \s crossed line breaks, so a path or a name at the start of the next line was masked and the two lines were joined. Accepted miss: a real token wrapped onto the next line after "Bearer" stays visible.
 BEARER = re.compile(r"\b(Bearer)[ \t]+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
 SSH = re.compile(r"(?:ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-nistp\d+)\s+AAAA[A-Za-z0-9+/=]+")
-# WHY the key quote group allows an escaped quote and the val group has a JSON-escaped literal first (TRDD-W8HNAI93, Emasoft/report-sanitizer#1): inside a JSONL string a quoted value is written \"...\", and the plain-quote alternatives never matched it, so it stayed visible. The key group never captures a lone backslash.
+# WHY the key quote group allows an escaped quote and the val group has a JSON-escaped literal first (TRDD-W8HNAI93, Emasoft/reports-sanitizer-plugin#2): inside a JSONL string a quoted value is written \"...\", and the plain-quote alternatives never matched it, so it stayed visible. The key group never captures a lone backslash.
 CRED = re.compile(
     r"(?P<pre>(?<![A-Za-z0-9])(?P<q>\\\"|[\"\x27]?)(?:[A-Za-z0-9]+[_-])*"
     r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret"
@@ -112,13 +112,13 @@ def cred_repl(m: re.Match[str]) -> str:
     val = m.group("val")
     pre = m.group("pre")
     if val.startswith("\\\""):
-        # WHY a JSON-escaped literal keeps its \" pair (TRDD-W8HNAI93, Emasoft/report-sanitizer#1): the value sits inside a JSON string, so dropping the escape would end the string early. inner = val[2:-2] makes a second run a fixed point (it starts with [REDACTED).
+        # WHY a JSON-escaped literal keeps its \" pair (TRDD-W8HNAI93, Emasoft/reports-sanitizer-plugin#2): the value sits inside a JSON string, so dropping the escape would end the string early. inner = val[2:-2] makes a second run a fixed point (it starts with [REDACTED).
         inner = val[2:-2]
         if inner.startswith("[REDACTED") or inner[0] in "$<{":
             return m.group(0)
         return f"{pre}\\\"[REDACTED]\\\""
     quoted = val[0] in "\"\x27"
-    # WHY the trailing backslashes are split off an unquoted value (TRDD-W8HNAI93, Emasoft/report-sanitizer#1): the value class stops at a quote, so in JSON text it ate the backslash of \" and broke the line. They are judged apart and given back after [REDACTED]; odd or even count stays byte-exact.
+    # WHY the trailing backslashes are split off an unquoted value (TRDD-W8HNAI93, Emasoft/reports-sanitizer-plugin#2): the value class stops at a quote, so in JSON text it ate the backslash of \" and broke the line. They are judged apart and given back after [REDACTED]; odd or even count stays byte-exact.
     tail = ""
     inner = val[1:-1] if quoted else val
     if not quoted:
