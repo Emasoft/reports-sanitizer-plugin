@@ -33,7 +33,7 @@ Both use the same secrets-shield engine as ai-maestro-janitor, vendored from Ema
 ## Output
 
 - `sanitize_reports.py`: one line per changed file, `path: n replacements (kinds)`, then a `summary:` line; with `--json` one JSON document `{"mode", "files", "summary"}`. Error lines go to stderr.
-- `shield_scan_cli.py`: the scan.ts report and summary line, and the path of its findings file on stdout (every run writes one; `--out PATH` chooses where).
+- `shield_scan_cli.py`: the scan.ts report and summary line, and the path of its findings file on stdout; `--out PATH` chooses where the file goes.
 
 ## Error Handling
 
