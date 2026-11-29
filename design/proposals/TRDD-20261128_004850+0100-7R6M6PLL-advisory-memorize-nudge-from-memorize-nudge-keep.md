@@ -3,7 +3,7 @@ trdd-id: 7R6M6PLL
 title: ADVISORY-MEMORIZE-NUDGE from memorize-nudge keeps recurring in the findings ledger and no ticket or TRDD tracks it
 column: proposal
 created: 2026-11-28T00:48:50+0100
-updated: 2026-11-28T00:48:50+0100
+updated: 2026-11-29T05:57:24+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -56,3 +56,4 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+- 2026-11-29, main-agent@report-sanitizer: partly addressed, still open. A LOCAL memory page, sanitize-reports-rule-order (ATOM-JOVP-CAS3), now covers sanitize_reports.py; a run of memorize-nudge.py the same day no longer listed it but still reported 18 substantive commits in 14 days touching uncovered modules (sync_core.py, shield_scan_cli.py, publish.py, gitignore_audit.py, known.test.ts, known.ts and 40 more). PROJECT scope is blocked here: un-ignoring .claude/project/ makes CPV strict report a MINOR for missing .claude/ coverage. An earlier withdrawal (315b598) claimed the finding gone without running the detector and was reverted (f418dc4).
