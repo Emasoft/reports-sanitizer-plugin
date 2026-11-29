@@ -119,13 +119,12 @@ def test_c_credential_assignments(tmp_path: Path) -> None:
     assert "hunter2" not in out
 
 
-def test_c_jsonl_code_call_is_not_a_value(tmp_path: Path) -> None:
-    """Rule c: a code call after token = inside a JSONL string stays and the line still parses (TRDD-W8HNAI93)."""
+def test_c_jsonl_code_call_is_hidden(tmp_path: Path) -> None:
+    """Rule c: a code call after token = inside a JSONL string is redacted and the line still parses (TRDD-W8HNAI93)."""
     text = "const token = randomBytes(32).toString(\"hex\");"
-    line = json.dumps({"t": text})
-    out = sanitize(tmp_path, line + "\n")
-    assert out == line + "\n"
-    assert json.loads(out)["t"] == text
+    out = sanitize(tmp_path, json.dumps({"t": text}) + "\n")
+    assert "randomBytes" not in out
+    assert json.loads(out)["t"] == "const token = [REDACTED]\"hex\");"
 
 
 def test_c_jsonl_escaped_quoted_value_is_hidden(tmp_path: Path) -> None:
@@ -165,10 +164,16 @@ def test_c_unquoted_values_still_hidden_as_before(tmp_path: Path) -> None:
     assert out == "secret=[REDACTED]\npassword=[REDACTED]\napi_key=[REDACTED]\n"
 
 
-def test_c_call_after_key_stays(tmp_path: Path) -> None:
-    """Rule c: a function call after token = is code, not a value (TRDD-W8HNAI93)."""
+def test_c_call_after_key_is_hidden(tmp_path: Path) -> None:
+    """Rule c: a function call after token = is redacted like any value (TRDD-W8HNAI93)."""
     out = sanitize(tmp_path, "token = getToken2(x)\n")
-    assert out == "token = getToken2(x)\n"
+    assert out == "token = [REDACTED]\n"
+
+
+def test_c_password_with_paren_is_hidden(tmp_path: Path) -> None:
+    """Rule c: password=Summer2024(!) is redacted, not shown as a code call (TRDD-W8HNAI93)."""
+    out = sanitize(tmp_path, "password=Summer2024(!)\n")
+    assert out == "password=[REDACTED]\n"
 
 
 def test_d_url_login(tmp_path: Path) -> None:

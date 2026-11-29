@@ -130,9 +130,7 @@ def cred_repl(m: re.Match[str]) -> str:
         return m.group(0)
     if not quoted and not (re.search(r"[A-Za-z]", inner) and re.search(r"\d", inner)):
         return m.group(0)
-    # WHY a code call is not a value (TRDD-W8HNAI93, Emasoft/report-sanitizer#1): token = randomBytes(32).toString(...) is source code; an identifier directly followed by ( is left alone, while p@ss(w0rd)1234 (not an identifier before the paren) is still hidden.
-    if not quoted and re.match(r"[A-Za-z_$][\w$.]*\(", inner):
-        return m.group(0)
+    # WHY there is no code-call skip (TRDD-W8HNAI93): skipping an identifier followed by ( showed passwords such as Summer2024(!) in clear; a code call after a credential key is redacted, and the trailing-backslash restore above keeps JSON valid.
     q = val[0] if quoted else ""
     return f"{pre}{q}[REDACTED]{q}{tail}"
 
