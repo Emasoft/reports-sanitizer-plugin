@@ -8,15 +8,15 @@
 data="$HOME/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins"
 stub="$data/shield-hook-stub.py"
 if [ -x "$stub" ]; then
-    "$stub" || exit $?
+	"$stub" || exit $?
 elif [ -e "$stub" ]; then
-    # WHY a separate branch: a stub that exists but lost its execute bit is not "missing", and the
-    # repair for it is a chmod, not a reinstall. It still fails the commit: the gate did not run.
-    echo "pre-commit: $stub exists but is not executable; run: chmod +x \"$stub\"" >&2
-    exit 1
+	# WHY a separate branch: a stub that exists but lost its execute bit is not "missing", and the
+	# repair for it is a chmod, not a reinstall. It still fails the commit: the gate did not run.
+	echo "pre-commit: $stub exists but is not executable; run: chmod +x \"$stub\"" >&2
+	exit 1
 elif [ -d "$data" ]; then
-    echo "pre-commit: the janitor is installed but $stub is missing; run the janitor gate repair (shield_hook.py ensure)" >&2
-    exit 1
+	echo "pre-commit: the janitor is installed but $stub is missing; run the janitor gate repair (shield_hook.py ensure)" >&2
+	exit 1
 else
-    echo "pre-commit: janitor plugin not installed; secret-shield gate skipped" >&2
+	echo "pre-commit: janitor plugin not installed; secret-shield gate skipped" >&2
 fi
