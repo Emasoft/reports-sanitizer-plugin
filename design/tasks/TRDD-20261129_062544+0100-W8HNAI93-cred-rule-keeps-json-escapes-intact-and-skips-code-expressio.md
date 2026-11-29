@@ -4,7 +4,7 @@ title: cred rule keeps JSON escapes intact and skips code expressions (legacy is
 column: todo
 status: tasked
 created: 2026-11-29T06:25:44+0100
-updated: 2026-11-29T06:26:04+0100
+updated: 2026-11-29T06:29:40+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -31,7 +31,8 @@ Emasoft/report-sanitizer#1 (legacy repo, filed 2026-11-18): `sanitize-reports --
 
 ## Design
 
-(1) The unquoted value class also excludes backslash, `(` and `)`, and is possessive (`{8,}+`) followed by `(?!\()`, so a function-call name is never shortened to dodge the lookahead and a call expression is left alone; a redaction never consumes the escape before a quote. (2) A new value alternative for a JSON-escaped quoted literal `\"...\"` (8+ chars, no quote, backslash or space inside); the key may be escaped-quoted too (`\"password\": \"...\"`); cred_repl keeps the `\"` pair around [REDACTED]. (3) Plain quoted, single-quoted and unquoted letter+digit values behave as before.
+SUPERSEDED 2026-11-29 by the reviewed design below (excluding backslash and parentheses would stop hiding secret=p@ss(w0rd)1234 and Windows-path values). (1) The unquoted value class also excludes backslash, `(` and `)`, and is possessive (`{8,}+`) followed by `(?!\()`, so a function-call name is never shortened to dodge the lookahead and a call expression is left alone; a redaction never consumes the escape before a quote. (2) A new value alternative for a JSON-escaped quoted literal `\"...\"` (8+ chars, no quote, backslash or space inside); the key may be escaped-quoted too (`\"password\": \"...\"`); cred_repl keeps the `\"` pair around [REDACTED]. (3) Plain quoted, single-quoted and unquoted letter+digit values behave as before.
+REVIEWED DESIGN (2026-11-29, after an adversarial review and a probe of the shield bridge): the shield core's assignment rule breaks no JSON on the same inputs and already hides the escaped-key form {\"password\": \"...\"}; only the Python CRED rule is at fault. (1) The unquoted value class stays as is; cred_repl gives back any trailing backslashes after [REDACTED], so a redaction never ends inside a JSON escape (odd or even count kept byte-exact). (2) cred_repl skips an unquoted value that is an identifier followed by ( (code call, ^[A-Za-z_$][\w$.]*\(), so randomBytes(32).toString(...) stays and p@ss(w0rd)1234 is still hidden. (3) A first value alternative for a JSON-escaped quoted literal \"...\" (8+ chars, no quote, backslash or space inside); the key quote group becomes \\\"|[\"\x27]? so it never captures a lone backslash; cred_repl keeps \"[REDACTED]\" and computes inner as val[2:-2], so a second run is a fixed point. Known limit kept: a value with an escaped quote inside stays visible, as today.
 
 ## Acceptance
 
