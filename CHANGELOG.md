@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.1] — 2026-11-29
+
+### Bug Fixes
+
+- **sanitize:** Cred rule keeps JSONL valid and skips code calls (TRDD-W8HNAI93) (392ce4b)
+- **sanitize:** Drop the code-call skip from the cred rule (TRDD-W8HNAI93) (29b83ab)
+
+### Documentation
+
+- Close TRDD-MRU56J4R, released in v0.3.0 and issue 1 closed (df37a25)
+- Close janitor proposal 7R6M6PLL in the withdrawal form (315b598)
+- 7R6M6PLL stays open with measured progress; track janitor card 0YC74610 (9f10b47)
+- Track PROJECT-scope memory, first page on the sanitize_text order (8176152)
+- TRDD-7R6M6PLL note now states the measured PROJECT-scope result (a2dc2a5)
+- Janitor split the oversized PROJECT memory atom in two (b6152af)
+- TRDD-HFJT8QHV and S9Y7FUSR point at the transferred specgrep issue (4ebdaaf)
+- Add TRDD-W8HNAI93, the cred rule breaks JSONL (legacy issue 1) (9aa2f2b)
+- **spec:** Vendored core paths and the uuid group (TRDD-HFJT8QHV) (d4defe3)
+- TRDD-W8HNAI93 takes the reviewed cred-rule design (26808bd)
+- Close TRDD-HFJT8QHV, spec edited through specgrep edit --path (720ebf8)
+- **spec:** Rule c covers JSON-escaped values and code calls (TRDD-W8HNAI93) (d2dfac6)
+- TRDD-W8HNAI93 to human_review, four of five boxes met (cadcdda)
+- Close TRDD-S9Y7FUSR, the vendored scanner goal shipped (c54ba28)
+- **spec:** Rule c redacts a code call like any value (TRDD-W8HNAI93) (e3776a4)
+- TRDD-W8HNAI93 matches the dropped code-call skip (2b3ec17)
+- PROJECT memory pages for publish, vendor sync, scanner, audit and core (ba9f9e8)
+- Drop a memgrep atom id from the TRDD-7R6M6PLL note (cspell) (3a9ebbf)
+
+### Miscellaneous Tasks
+
+- WHY comment on the .claude/ ignore lines (28680f6)
+- Correct the .claude/ ignore comment to what was measured (998fa17)
 ## [0.3.0] — 2026-11-29
 
 ### Documentation
@@ -18,6 +50,10 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - **sanitize:** Opt-in --group uuid hides UUID-shaped ids (TRDD-MRU56J4R) (eca9896)
+
+### Miscellaneous Tasks
+
+- Bump version to 0.3.0 (751b082)
 ## [0.2.1] — 2026-11-28
 
 ### Documentation
