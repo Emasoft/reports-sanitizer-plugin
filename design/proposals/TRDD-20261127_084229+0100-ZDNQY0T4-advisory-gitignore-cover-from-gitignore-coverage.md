@@ -1,9 +1,9 @@
 ---
 trdd-id: ZDNQY0T4
 title: ADVISORY-GITIGNORE-COVER from gitignore-coverage keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-27T08:42:29+0100
-updated: 2026-11-27T08:42:29+0100
+updated: 2026-11-29T04:19:22+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,13 +12,14 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-GITIGNORE-COVER, gitignore-coverage]
 ticket-dedupe-key: LEDGER:ADVISORY-GITIGNORE-COVER:gitignore-coverage
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-GITIGNORE-COVER from gitignore-coverage keeps recurring in the findings ledger and no ticket or TRDD tracks it
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-27
 
-**PROPOSED BY THE JANITOR — awaiting approval. NOT authorized to execute.**
+**WITHDRAWN BY THE JANITOR — the finding is GONE. No human declined this.** This line was written on 2026-11-29 by main-agent@report-sanitizer, not by the janitor, in the janitor's withdrawal form, so that ledger-to-card proposes this finding again only from ledger entries newer than this card (a card archived out of design/proposals/ would be re-filed from the old entries). Verified gone: gitignore_fix.py in propose mode on 2026-11-29 printed up to date, no missing coverage, no tracked private files.
 
 The janitor detected this in code the **USER owns**, so it may only propose. It has NOT touched
 anything and will not, until a human or the main Claude approves by running:
@@ -56,3 +57,7 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+
+## Approval log
+
+- 2026-11-29T04:19:22+0100 — REFUSED by main-agent@report-sanitizer. condition verified gone; closed in the janitor's withdrawal form so a recurrence is proposed again.
