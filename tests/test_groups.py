@@ -16,7 +16,7 @@ import pytest
 SUBPROCESS_TIMEOUT_S = 300
 
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
-ALL_GROUPS = ["--group", "ssh-login"]
+ALL_GROUPS = ["--group", "ssh-login", "--group", "uuid"]
 
 
 def luhn_valid(digits: str) -> bool:
@@ -307,3 +307,84 @@ def test_r_group_pii_is_retired(tmp_path: Path) -> None:
     assert res.returncode == 2
     assert res.stdout == ""
     assert f.read_bytes() == before
+
+
+# WHY the UUIDs are joined at run time: the test source then holds no literal id, which trufflehog read as an npm token (issue #1).
+UUID_LOWER = "-".join(("3f2a9c1e", "7b4d", "4e8a", "9c3b", "5d6e7f8a9b0c"))
+UUID_UPPER = "-".join(("00AB12CD", "EF34", "1A2B", "8C3D", "4E5F6A7B8C9D"))
+UUID_TEXT = f"elided id={UUID_LOWER}:0\nsession {UUID_UPPER} ended\ntranscript agent-{UUID_LOWER}.jsonl\n"
+UUID_WANT = "elided id=[REDACTED UUID]:0\nsession [REDACTED UUID] ended\ntranscript agent-[REDACTED UUID].jsonl\n"
+
+
+def test_s_uuid_group_hides_uuids(tmp_path: Path) -> None:
+    """The uuid group hides 8-4-4-4-12 hex ids of either case after = or - and before : or ., each counted once under kind uuid."""
+    f = tmp_path / "report.md"
+    f.write_text(UUID_TEXT, encoding="utf-8")
+    res = run("--json", *IDENTITY, "--group", "uuid", str(f))
+    assert res.returncode == 0, res.stderr
+    assert f.read_text(encoding="utf-8") == UUID_WANT
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"uuid": 3}
+    assert UUID_LOWER not in res.stdout and UUID_UPPER not in res.stdout
+
+
+def test_t_uuid_group_is_off_by_default_and_a_second_run_is_a_fixed_point(tmp_path: Path) -> None:
+    """Without --group uuid a scan finds nothing in text full of UUIDs; after a write run with the group a second run changes nothing and a scan finds nothing."""
+    f = tmp_path / "report.md"
+    f.write_text(UUID_TEXT, encoding="utf-8")
+    res = run("--scan", *IDENTITY, str(f))
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f.read_text(encoding="utf-8") == UUID_TEXT
+    assert run(*IDENTITY, "--group", "uuid", str(f)).returncode == 0
+    first = f.read_bytes()
+    assert first.decode("utf-8") == UUID_WANT
+    assert run(*IDENTITY, "--group", "uuid", str(f)).returncode == 0
+    assert f.read_bytes() == first
+    assert run("--scan", *IDENTITY, "--group", "uuid", str(f)).returncode == 0
+
+
+def test_u_uuid_group_leaves_look_alikes_and_the_shield_marker(tmp_path: Path) -> None:
+    """A UUID touched by a letter or digit, wrong group lengths, a non-hex digit, and the secret-shield marker (its ID is a UUID that restore parses) stay byte for byte."""
+    marker = f"[REDACTED-BY-SECRET-SHIELD. Type: stripe-key. ID: {UUID_LOWER}]"
+    lines = [
+        f"longer run a{UUID_LOWER} and {UUID_LOWER}0",
+        "short group " + "-".join(("3f2a9c1", "7b4d", "4e8a", "9c3b", "5d6e7f8a9b0c")),
+        "not hex " + "-".join(("3f2a9c1g", "7b4d", "4e8a", "9c3b", "5d6e7f8a9b0c")),
+        f"marker {marker} end",
+    ]
+    text = "\n".join(lines) + "\n"
+    f = tmp_path / "report.md"
+    f.write_text(text, encoding="utf-8")
+    res = run(*IDENTITY, "--group", "uuid", str(f))
+    assert res.returncode == 0, res.stderr
+    assert f.read_text(encoding="utf-8") == text
+
+
+GITHUB_TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+
+
+def test_v_uuid_group_leaves_parked_shield_markers_and_extra_terms(tmp_path: Path) -> None:
+    """With --group uuid a shield token next to a UUID still gets its own label (the parked marker is not read as a UUID), and an --extra term inside the UUID does not split it."""
+    f = tmp_path / "report.md"
+    f.write_text(f"token {GITHUB_TOKEN} id {UUID_LOWER} end\n", encoding="utf-8")
+    res = run("--json", *IDENTITY, "--extra", UUID_LOWER[:8], "--group", "uuid", str(f))
+    assert res.returncode == 0, res.stderr
+    assert f.read_text(encoding="utf-8") == "token [REDACTED TOKEN] id [REDACTED UUID] end\n"
+    assert json.loads(res.stdout)["files"][0]["kinds"] == {"token": 1, "uuid": 1}
+
+
+def test_w_uuid_group_in_stdin_mode_and_a_longer_dashed_chain(tmp_path: Path) -> None:
+    """--stdin applies the uuid group too; a UUID followed by a dash and more hex loses its first 36 characters and the tail stays, by design (a dash does not join a longer run)."""
+    e = dict(os.environ)
+    e.pop("CLAUDE_PROJECT_DIR", None)
+    e.pop("SANITIZE_REPORTS_EXTRA", None)
+    res = subprocess.run(
+        [sys.executable, str(SCRIPT), "--stdin", *IDENTITY, "--group", "uuid"],
+        input=f"id {UUID_UPPER} and {UUID_LOWER}-ab12\n",
+        capture_output=True,
+        text=True,
+        env=e,
+        check=False,
+        timeout=SUBPROCESS_TIMEOUT_S,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == "id [REDACTED UUID] and [REDACTED UUID]-ab12\n"

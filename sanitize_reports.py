@@ -191,15 +191,15 @@ Rule = tuple[str, re.Pattern[str], Repl]
 
 
 class Rules(NamedTuple):
-    """The Python rules in the order they run: pre (before the email pass), then the shield email op and the shield home op for these home literals (run by sanitize_text, not rules), then post (identity and extra terms).
+    """The Python rules in the order they run: pre (before the email pass), then the shield email op and the shield home op for these home literals (run by sanitize_text, not rules), then post (the uuid group, then the identity and extra terms).
     WHY the email and home ops sit between them (TRDD-L1I0FP5T): both rewrites live in the shield core, so they cannot be regex rules in the list. Email runs after the url and cred rules (a url password is already a label) and before the home op, which runs before the identity terms (a home name is replaced by the path rule, not by the USER label; a name in the local part of an address is hidden by email first)."""
 
     pre: list[Rule]
     homes: list[str]
     post: list[Rule]
 
-GROUPS = ("ssh-login",)
-# Opt-in groups (--group NAME), off by default; ssh-login is the only one. It runs as a Python rule after the shield and before the rules above; its marker
+GROUPS = ("ssh-login", "uuid")
+# Opt-in groups (--group NAME), off by default: ssh-login and uuid. ssh-login runs as a Python rule after the shield and before the rules above; its marker
 # ([REDACTED]@) is never re-matched by those rules or by the shield email op: cred_repl skips it and the core email pass does not read it as an address (tests/test_groups.py pins it).
 # WHY there is no pii group (TRDD-L1I0FP5T): payment card numbers are hidden on every run by the shared core rule (vendor/secrets-shield-core/core/cards.ts), reached through the shield bridge op "cards"
 # (Shield.redact always sends that op). One rule on one code path: two copies of the card rule would drift apart. The shared rule hides LESS than the former Python
@@ -208,6 +208,13 @@ GROUPS = ("ssh-login",)
 # One ssh-family command line (up to a newline, ; | or &), then every user@host inside it; this also covers ssh:// and sftp:// URLs.
 SSH_CMD = re.compile(r"(?<![\w.-])(?:ssh|scp|sftp|rsync|mosh)(?![\w.-])[^\n;|&]*")
 SSH_USER = re.compile(r"(?<![\w.-])([^\s@:/\"\x27<>\[\]]+)@(?=[A-Za-z0-9\[])")
+
+# The uuid group (TRDD-MRU56J4R, issue Emasoft/reports-sanitizer-plugin#1): an 8-4-4-4-12 hex id of any version and either case, such as a Claude
+# session or message id; trufflehog read such ids as npm tokens and blocked a release. Not when a letter or digit touches it on either side.
+# WHY a post rule and not a pre rule like ssh-login: the post rules run only between marker spans (apply_rules_outside_markers), and the
+# secret-shield marker carries a UUID in its ID field that restore parses (TRDD-RMZBXBU1); a pre rule would rewrite it.
+# WHY the label has a space, not a dash: PROTECT matches only the [REDACTED X] form, so a second run keeps the label out of the shield call.
+UUID = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Za-z])")
 
 def ssh_cmd_repl(m: re.Match[str]) -> str:
     # git is a service account, not an identity: git@github.com stays visible.
@@ -236,7 +243,8 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.
     home = os.path.expanduser("~")
     homes = sorted({h for h in (home, os.path.realpath(home)) if h.count("/") >= 2})
-    post: list[Rule] = []
+    # The uuid group runs first among the post rules, so an --extra term that is part of a UUID cannot split it before it is hidden.
+    post: list[Rule] = [("uuid", UUID, "[REDACTED UUID]")] if "uuid" in groups else []
     for kind, rx, label in (
         ("identity", term_regex(terms[0]), "USER"),
         ("identity", term_regex(terms[1]), "HOST"),
@@ -572,6 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         choices=GROUPS,
         help="enable an opt-in redaction group, repeatable, off by default: ssh-login = the user in ssh/scp/sftp/rsync/mosh user@host (git stays); "
+        "uuid = 8-4-4-4-12 hex ids such as session and message ids -> [REDACTED UUID] (the ID of a secret-shield marker stays); "
         "payment card numbers are always hidden by the shared shield core rule, with no flag; it hides LESS than the former Python rule by design: a bare 17 to 19 digit run "
         "with no card word before it, or a non-standard grouping, stays visible (vendor/secrets-shield-core/KNOWN-MISSES.md lists the misses); --group pii is retired and exits 2",
     )
@@ -630,6 +639,8 @@ def main(argv: list[str] | None = None) -> int:
     changed = skipped = errors = total = 0
     file_records: list[dict[str, object]] = []
     shield = Shield(bun)
+    # WHY 6 bytes, and keep it so: the parked shield markers [REDACTED-<nonce>-N] are still in the text when the post rules run and
+    # sit outside MARKER_SPAN, so the nonce must never look like a UUID (12 hex digits with no dash cannot); tests/test_groups.py test_v runs the uuid group over one.
     nonce = secrets.token_hex(6)
 
     try:

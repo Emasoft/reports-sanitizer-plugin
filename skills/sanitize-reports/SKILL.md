@@ -26,7 +26,7 @@ Both use the same secrets-shield engine as ai-maestro-janitor, vendored from Ema
 3. Redact in place: `uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" <path>...`. Writes are atomic, keep the file mode, and a rerun changes nothing.
 4. Filter a stream: `<command> | uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" --stdin > out.txt`. The redacted text goes to stdout, the report to stderr. `--stdin` takes no path.
 5. Machine-readable report: add `--json` (counts and kinds only, never a value). Not allowed with `--stdin` in write mode.
-6. Options: `--dry-run` (report, write nothing), `--extra TERM` (repeatable, extra terms to hide), `--user NAME` and `--host NAME` (replace the detected account and host names), `--group ssh-login` (opt-in: hide the user of `user@host` on ssh/scp/rsync lines). `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
+6. Options: `--dry-run` (report, write nothing), `--extra TERM` (repeatable, extra terms to hide), `--user NAME` and `--host NAME` (replace the detected account and host names), `--group ssh-login` (opt-in: hide the user of `user@host` on ssh/scp/rsync lines), `--group uuid` (opt-in: hide UUID-shaped ids such as session and message ids). `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
 7. Scan a folder for secrets: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" [scan.ts options] [root]`. With no root it scans the current folder; `--out PATH` must be outside any git work tree. Options are documented in the header of `vendor/secrets-shield-core/scan/scan.ts`.
 8. Review what matters by hand before publishing: the script cannot see secrets without a recognisable shape.
 
