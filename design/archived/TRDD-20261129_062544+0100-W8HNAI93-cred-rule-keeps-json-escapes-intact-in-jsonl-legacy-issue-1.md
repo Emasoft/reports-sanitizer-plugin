@@ -1,10 +1,10 @@
 ---
 trdd-id: W8HNAI93
 title: cred rule keeps JSON escapes intact in JSONL (legacy issue 1)
-column: human_review
-status: tasked
+column: published
+status: archived
 created: 2026-11-29T06:25:44+0100
-updated: 2026-11-29T06:44:41+0100
+updated: 2026-11-29T07:07:19+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -26,6 +26,9 @@ implementation-commits: [392ce4b, 29b83ab]
 
 - 2026-11-29T06:25:44+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-29T06:36:44+0100 — column → human_review by main-agent@report-sanitizer. fixed in 392ce4b with tests, spec rule c in d2dfac6; only the release box is open
+- 2026-11-29T07:07:14+0100 — column → complete by main-agent@report-sanitizer. v0.3.1 released, CI green, legacy issue 1 closed
+- 2026-11-29T07:07:16+0100 — column → publish by main-agent@report-sanitizer. v0.3.1 released, CI green, legacy issue 1 closed
+- 2026-11-29T07:07:19+0100 — PUBLISHED by main-agent@report-sanitizer. v0.3.1 released, CI green, legacy issue 1 closed.
 
 ## Source
 
@@ -43,4 +46,8 @@ AMENDED 2026-11-29: item (2) of the reviewed design is SUPERSEDED, the code-call
 - [x] an escaped-quoted literal inside a JSON string is redacted and the line still parses; an escaped-quoted key form too
 - [x] existing cred tests pass unchanged; new tests in tests/ cover each case with a JSONL line that must parse after redaction
 - [x] README rule c and the --help text match; spec rule c too, made with specgrep edit --path (d2dfac6, e3776a4)
-- [ ] released, then Emasoft/report-sanitizer#1 answered and closed
+- [x] released, then Emasoft/report-sanitizer#1 answered and closed
+
+## STATE
+
+CLOSING (2026-11-29): released in v0.3.1 (bump b37264e, CI green, install smoke test passed); Emasoft/report-sanitizer#1 answered with the v0.3.1 output and closed, its second ask declined with the Summer2024(!) reason; the v0.3.1 GitHub release notes were corrected because git-cliff listed the dropped code-call skip of 392ce4b as if it shipped.
