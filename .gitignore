@@ -9,7 +9,8 @@ __pycache__/
 /.janitor/
 
 # Added by CPV standardize
-.claude/
+.claude/*
+!.claude/project/
 .tldr/
 llm_externalizer_output/
 .venv/
