@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] — 2026-11-29
+
+### Documentation
+
+- Close TRDD-G3MYQGZ3, its release box verified (2752864)
+- TRDD-HFJT8QHV blocked on the missing specgrep verb, target corrected (d92b47a)
+- Close five of the six janitor advisory proposals on verified state (c8fc67e)
+- Close five janitor advisory proposals in the janitor's own forms (9c9bbb2)
+- TRDD-MRU56J4R to human_review, TRDD-S9Y7FUSR parked behind its docs child (3c7447a)
+- TRDD-MRU56J4R STATE and release path, README typo (TRDD-MRU56J4R) (0127278)
+- TRDD-MRU56J4R STATE records that complete stays open under release-via publish (b9322f7)
+- TRDD-MRU56J4R NEXT ACTION releases before the move to complete (c155308)
+
+### Features
+
+- **sanitize:** Opt-in --group uuid hides UUID-shaped ids (TRDD-MRU56J4R) (eca9896)
 ## [0.2.1] — 2026-11-28
 
 ### Documentation
@@ -21,6 +37,7 @@ All notable changes to this project will be documented in this file.
 - **cspell:** Learn untick, from the CHANGELOG entry of 6b1c5c8 (9863316)
 - **core:** Re-pin vendor/secrets-shield-core to core 52f5c35 with the core's vendor_into.py (TRDD-AQL6D12F) (57dd65d)
 - **core:** Pin vendor/secrets-shield-core to tag v0.1.2 (TRDD-AQL6D12F) (aad815c)
+- Bump version to 0.2.1 (9081a20)
 ## [0.2.0] — 2026-11-28
 
 ### Bug Fixes
