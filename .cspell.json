@@ -9,7 +9,8 @@
     "**/node_modules/**",
     "**/.venv/**",
     "**/venv/**",
-    "**/__pycache__/**"
+    "**/__pycache__/**",
+    "design/archived/TRDD-20261129_175544+0100-ONMZLICE-*.md"
   ],
   "ignoreRegExpList": [
     "\\b[0-9a-fA-F]{16,}\\b",
@@ -538,7 +539,6 @@
     "fixtureuser",
     "fixturehost",
     "TRUNCATEDBODY",
-    "SECONDBODY",
-    "networ"
+    "SECONDBODY"
   ]
 }
