@@ -7,8 +7,9 @@ license = "MIT"
 # WHY no [project.scripts]: with no build-system uv installs no entry point, so the shield-scan entry it declared was never created.
 # The scripts run as `uv run <script>` (each carries a PEP 723 header); README "Install globally" covers a clone.
 
+# Keep the default uv dev group and the explicit dev extra aligned: the publisher uses the group and CI requests the extra.
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = ["pytest>=8", "ruff>=0.8", "mypy", "pytest-split>=0.9"]
 
 [tool.ruff]
 line-length = 140
@@ -19,8 +20,8 @@ testpaths = ["tests"]
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
-    "ruff",
+    "pytest>=8",
+    "ruff>=0.8",
     "mypy",
     "pytest-split>=0.9",
 ]
