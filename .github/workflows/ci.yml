@@ -36,7 +36,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # Don't persist the checkout token in .git/config — zizmor flags
@@ -48,14 +48,14 @@ jobs:
         uses: rhysd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
 
       - name: Mega-Linter
-        uses: oxsecurity/megalinter@e08c2b05e3dbc40af4c23f41172ef1e068a7d651 # v8
+        uses: oxsecurity/megalinter@f2fe8c1cba37091848df3e524066c8c23ef353ed # v10.2.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VALIDATE_ALL_CODEBASE: false
 
       - name: Upload Mega-Linter reports
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mega-linter-reports
           path: |
@@ -71,7 +71,7 @@ jobs:
     # enforcement (the commits are already merged).
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # zizmor artipacked: don't persist the token in .git/config (issue #151).
@@ -104,12 +104,12 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # zizmor artipacked: don't persist the token in .git/config (issue #151).
           persist-credentials: false
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@192e21d79ab29983730a13d1382995c2307fbcaa # v0.5.7
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
 
   validate:
     name: Validate
@@ -127,7 +127,7 @@ jobs:
       # Username" auth errors against non-existent submodule URLs, taking
       # the Validate job down with a misleading 'process git failed exit
       # code 128'. Drop the recurse to remove the moot enumeration step.
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # zizmor artipacked: don't persist the token in .git/config (issue #151).
           persist-credentials: false
@@ -137,7 +137,7 @@ jobs:
         # cold `uvx --from git+…` build of CPV (12-20 min, issue #114) is
         # paid ONCE per lockfile/runner; every later run restores the warm
         # uv cache and resolves in seconds.
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -152,11 +152,10 @@ jobs:
       # change to the validator's own source busts the cache automatically;
       # the restore-keys fallback still hits a same-OS warm cache on the
       # first run after a CPV bump so we don't pay the full cold-scan cost.
-      # actions/cache@v5.0.5 is the latest SHA at scaffold time —
-      # pinact-compatible (the `# v5.0.5` comment is kept in sync on `uv
-      # lock`). gh-actions.md §"Pin third-party actions to a full commit SHA".
+      # actions/cache@v6.1.0 is pinned to its verified release commit SHA.
+      # Keep the cache action pin aligned with the current release.
       - name: Restore CPV scan-cache
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/cpv
           key: cpv-scan-cache-${{ runner.os }}-${{ hashFiles('**/.cpv-self-hashes.json') }}
@@ -252,13 +251,13 @@ jobs:
     # cache plus a real test suite on both runners (issue #90).
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # zizmor artipacked: don't persist the token in .git/config (issue #151).
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 
@@ -320,6 +319,11 @@ jobs:
           else
             echo "No test files found, skipping"
           fi
+
+      # Run vendored Bun suites once per OS, not once per pytest shard.
+      - name: Run vendored Bun tests
+        if: matrix.group == 1
+        run: bun test ./vendor/secrets-shield-core/core/tests ./vendor/secrets-shield-core/scan/tests
 
   test-gate:
     # Aggregate gate that produces the bare "Test" required-status-check
