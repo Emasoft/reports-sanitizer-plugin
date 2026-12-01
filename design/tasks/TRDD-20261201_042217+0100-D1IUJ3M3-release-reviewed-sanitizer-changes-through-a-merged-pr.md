@@ -1,10 +1,10 @@
 ---
 trdd-id: D1IUJ3M3
 title: Release reviewed sanitizer changes through a merged PR
-column: backburner
+column: blocked
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-01T04:22:47+0100
+updated: 2026-12-01T07:39:30+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -15,14 +15,25 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:17+0100
+unblock-when: [trdd:RBN29LYO terminal, decision:verified-pr-first-publisher]
+blocked-by: [TRDD-RBN29LYO, gh:Emasoft/claude-plugins-validation#313]
+blocker-probe: gh issue view 313 --repo Emasoft/claude-plugins-validation --json state --jq .state
+blocker-holds-if: not-match:^CLOSED$
+pre-block-column: backburner
 ---
 
 # Release reviewed sanitizer changes through a merged PR
 
+## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-01
+
+Blocked on TRDD-RBN29LYO and CPV #313. The verified Core tag inventory remains at v0.1.2; Core issues #7, #8 and #9 and CPV #313 are open. Local checkpoints: CI a35f8e0, docs 868ff5d, Python and tests 0affa8b, dependency metadata b3b3e45. Focused Python checks and scoped UBS passed. Pinned strict CPV with native skillaudit exited 0 with five pipeline-drift warnings; the unchanged publisher credential scan exited 0, no credentials detected. Candidate checks do not replace pre-push full suites or release verification. No push or release. NEXT ACTION: verify and import a reviewed Core tag, verify the supported PR-first publisher path, then run all release gates. Closing #313 alone does not establish that path.
+
 Publish only after a reviewed Core tag, passing full Python and Bun suites, strict validation and credential checks, and a supported release path for the reviewed merge commit. Verify both tags, GitHub Release, marketplace notification, and installation. Do not publish from an unmerged branch or commit directly to main.
+Validator check (2026-12-01T06:53:43+0100): error-level validation still reports BLOCKER-RELEASED for the external-only Core dependency (3-pillars-tasks-management issue #3). This does not resolve the upstream prerequisites.
 
 ## Approval log
 
 - 2026-12-01T04:22:17+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 “approve the plan and go” — covers the release plan.
 “i approve, go on” — covers the guarded local switch.
+- 2026-12-01T05:45:18+0100 — column → blocked. Blocked on TRDD-RBN29LYO and CPV Emasoft/claude-plugins-validation#313; no supported reviewed-merge release path verified in pinned publisher. Do not tag an unmerged commit.
