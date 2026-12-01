@@ -4,7 +4,7 @@ title: Run vendored Bun tests in the Test gate
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:18+0100
-updated: 2026-12-01T04:22:18+0100
+updated: 2026-12-01T07:54:35+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:18+0100
+implementation-commits: [a35f8e0febdac26985cb4de6be127236ba843793]
 ---
 
 # Run vendored Bun tests in the Test gate
@@ -24,3 +25,7 @@ Plugin #6. Both vendored suites once per tested OS alongside pytest; preserve re
 ## Approval log
 
 - 2026-12-01T04:22:18+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Implementation evidence
+
+Workflow adds both vendored Bun suites once per tested OS in the existing Test gate. Actionlint passed locally. Candidate GitHub CI not run; Windows remains untested.
