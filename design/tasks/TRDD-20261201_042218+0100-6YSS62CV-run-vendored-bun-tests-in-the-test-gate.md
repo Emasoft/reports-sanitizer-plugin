@@ -1,0 +1,26 @@
+---
+trdd-id: 6YSS62CV
+title: Run vendored Bun tests in the Test gate
+column: backburner
+status: tasked
+created: 2026-12-01T04:22:18+0100
+updated: 2026-12-01T04:22:18+0100
+current-owner: main-agent@report-sanitizer
+created-by: main-agent@report-sanitizer
+task-type: infra
+min-approval-requirement: none
+assignee: main-agent@report-sanitizer
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@report-sanitizer
+approval-datetime: 2026-12-01T04:22:18+0100
+---
+
+# Run vendored Bun tests in the Test gate
+
+Plugin #6. Both vendored suites once per tested OS alongside pytest; preserve required Test gate and workflow permissions; audit action refs; Windows is untested, not a new lane.
+
+## Approval log
+
+- 2026-12-01T04:22:18+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
