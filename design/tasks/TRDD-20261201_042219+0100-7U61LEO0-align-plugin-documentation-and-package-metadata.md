@@ -4,7 +4,7 @@ title: Align plugin documentation and package metadata
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-01T07:54:41+0100
+updated: 2026-12-01T08:39:00+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: docs
@@ -29,3 +29,7 @@ Plugin #6. Preserve reports-sanitizer install slug and report-sanitizer Python n
 ## Implementation evidence
 
 Local acceptance: preserved install and Python names; docs explain private terms and Windows status. Both dev declarations aligned, offline lock check passed, resolved non-root records unchanged. No icon change: directory listing support is not local install support.
+
+## Acceptance checklist
+
+- [x] Preserved install and Python names, documented Windows as untested, and aligned both dev declarations with an offline lock check and unchanged resolved packages. The local install icon remains unchanged.

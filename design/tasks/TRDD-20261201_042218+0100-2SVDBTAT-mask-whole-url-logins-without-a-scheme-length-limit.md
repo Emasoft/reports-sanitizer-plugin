@@ -4,7 +4,7 @@ title: Mask whole URL logins without a scheme length limit
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:18+0100
-updated: 2026-12-01T07:54:31+0100
+updated: 2026-12-01T08:38:54+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -29,3 +29,7 @@ One synthetic report probe retained username after password masking. Preserve ex
 ## Implementation evidence
 
 Local acceptance: inert long-scheme regression fixed; focused exact decoded JSONL test passed for non-login text, markers, and idempotence. Existing timing module passed on the earlier URL implementation snapshot. Full release suite not run.
+
+## Acceptance checklist
+
+- [x] The long-scheme regression passed with exact decoded JSONL, unchanged non-login text and markers, and an identical second pass. All seven timing tests passed on fd7c34f.
