@@ -466,3 +466,18 @@ def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:
         pytest.fail("gitleaks is not on PATH")
     res = subprocess.run([gitleaks, "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_stdin_closed_is_a_clean_error() -> None:
+    """--stdin with fd 0 closed fails with one error line and exit 1, not a traceback (sys.stdin is None then)."""
+    # WHY sh: subprocess cannot start a child with fd 0 closed; `<&-` in a shell can. shutil.which for bandit B607.
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.fail("sh is not on PATH")
+    res = subprocess.run(
+        [sh, "-c", "exec \"$0\" \"$1\" --stdin <&-", sys.executable, str(SCRIPT)],
+        capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S,
+    )
+    assert res.returncode == 1
+    assert res.stderr == "<stdin>: error: standard input is closed\n"
+    assert "Traceback" not in res.stderr
