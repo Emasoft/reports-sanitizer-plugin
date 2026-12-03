@@ -559,6 +559,12 @@ def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], term
     """--stdin filter: the whole of stdin goes through the same rules a file gets. Write mode puts the redacted text on stdout and the
     report on stderr; --dry-run and --scan print only the report on stdout (never the input). The input is held in memory and sent to
     bun as one JSON line, so there is no size cap."""
+    # WHY the None check: with stdin closed (`<&-`, or a parent that started us without fd 0) Python sets
+    # sys.stdin to None, and `.buffer` raised an uncaught AttributeError with a traceback instead of a
+    # one-line error and exit 1 like every other input failure (UBS python.guards.deep_attr_chain).
+    if sys.stdin is None:
+        print("<stdin>: error: standard input is closed", file=sys.stderr)
+        return 1
     try:
         raw = sys.stdin.buffer.read()
     except OSError as e:
