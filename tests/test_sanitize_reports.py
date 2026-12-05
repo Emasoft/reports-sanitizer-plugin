@@ -23,7 +23,7 @@ HOME = os.path.expanduser("~")
 USER = getpass.getuser()
 SYNTH_USER = "synthuser"  # passed with --user, so these tests never load the machine's real account name
 HOST = "synthhost"  # passed with --host, so these tests never load the machine's real host name
-
+REDACTION_MARKER = "[REDACTED]"
 # Fake secrets, assembled at runtime so no scanner flags this test file itself.
 FAKE_SECRETS = [
     "sk-ant-" + "api03-AbCdEf1234567890XyZ",
@@ -119,33 +119,44 @@ def test_c_credential_assignments(tmp_path: Path) -> None:
     assert "hunter2" not in out
 
 
+def jsonl_text(raw: str) -> str:
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        raise AssertionError("sanitizer did not emit valid JSONL") from None
+    text = payload["t"]
+    assert isinstance(text, str)
+    return text
+
+
 def test_c_jsonl_code_call_is_hidden(tmp_path: Path) -> None:
     """Rule c: a code call after token = inside a JSONL string is redacted and the line still parses (TRDD-W8HNAI93)."""
     text = "const token = randomBytes(32).toString(\"hex\");"
     out = sanitize(tmp_path, json.dumps({"t": text}) + "\n")
     assert "randomBytes" not in out
-    assert json.loads(out)["t"] == "const token = [REDACTED]\"hex\");"
+    assert jsonl_text(out) == "const token = [REDACTED]\"hex\");"
 
 
 def test_c_jsonl_escaped_quoted_value_is_hidden(tmp_path: Path) -> None:
     """Rule c: a JSON-escaped quoted value is hidden, its escapes are kept and the line parses (TRDD-W8HNAI93)."""
     out = sanitize(tmp_path, json.dumps({"t": "password = \"hunter2hunter2\" and more"}) + "\n")
     assert "hunter2" not in out
-    assert json.loads(out)["t"] == "password = \"[REDACTED]\" and more"
+    assert jsonl_text(out) == "password = \"[REDACTED]\" and more"
 
 
 def test_c_jsonl_escaped_key_and_value_is_hidden(tmp_path: Path) -> None:
     """Rule c: an escaped-quote key with an escaped-quote value is hidden and the line parses (TRDD-W8HNAI93)."""
     out = sanitize(tmp_path, json.dumps({"t": "{\"password\": \"hunter2hunter2\"}"}) + "\n")
     assert "hunter2" not in out
-    assert json.loads(out)["t"] == "{\"password\": \"[REDACTED]\"}"
+    # Serialize the expected object to check the exact inner JSON text, including spacing.
+    assert jsonl_text(out) == json.dumps({"password": REDACTION_MARKER})
 
 
 def test_c_jsonl_value_ending_in_escaped_backslash(tmp_path: Path) -> None:
     """Rule c: a value ending in a backslash before the closing JSON quote is hidden and the line parses (TRDD-W8HNAI93)."""
     out = sanitize(tmp_path, json.dumps({"t": "token=abc123def4567\\"}) + "\n")
     assert "abc123def4567" not in out
-    assert json.loads(out)["t"] == "token=[REDACTED]\\"
+    assert jsonl_text(out) == "token=[REDACTED]\\"
 
 
 def test_c_jsonl_escaped_value_is_a_fixed_point(tmp_path: Path) -> None:
@@ -180,6 +191,32 @@ def test_d_url_login(tmp_path: Path) -> None:
     """Rule d: user:pass in a URL is redacted, host kept."""
     out = sanitize(tmp_path, "clone https://bob:" + "s3cr3tpw" + "@github.com/x/y.git now\n")
     assert out == "clone https://[REDACTED]@github.com/x/y.git now\n"
+
+def test_jsonl_url_login_redaction_is_stable(tmp_path: Path) -> None:
+    scheme = "a" * 34
+    password = "b" * 34
+    ordinary = "demouser:demopass at demo.invalid"
+    no_login_url = "https://demo.invalid/public/path"
+    text = (
+        f"before {scheme}://{SYNTH_USER}:{password}@demo.invalid/private/path; "
+        f"{ordinary}; {no_login_url}; [REDACTED TOKEN]\ncontinued"
+    )
+    report = tmp_path / "input.jsonl"
+    report.write_text(json.dumps({"t": text}) + "\n", encoding="utf-8")
+
+    result = run("--user", SYNTH_USER, "--host", HOST, str(report))
+    assert result.returncode == 0, result.stderr
+    sanitized_bytes = report.read_bytes()
+    decoded = jsonl_text(sanitized_bytes.decode("utf-8"))
+    # Core parks the password; its username used to remain visible.
+    assert decoded == (
+        f"before {scheme}://[REDACTED]@demo.invalid/private/path; "
+        f"{ordinary}; {no_login_url}; [REDACTED TOKEN]\ncontinued"
+    )
+
+    result = run("--user", SYNTH_USER, "--host", HOST, str(report))
+    assert result.returncode == 0, result.stderr
+    assert report.read_bytes() == sanitized_bytes
 
 
 def test_e_emails(tmp_path: Path) -> None:
@@ -235,6 +272,89 @@ def test_g_identity_and_extra(tmp_path: Path) -> None:
     assert f"{SYNTH_USER}x stays" in out
     out2 = sanitize(tmp_path, "an otherterm here\n", env={"SANITIZE_REPORTS_EXTRA": "otherterm,,"})
     assert out2 == "an [REDACTED] here\n"
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_error"),
+    [
+        ("missing", "--extra-file: cannot read the terms file"),
+        ("directory", "--extra-file: cannot read the terms file"),
+        ("invalid_utf8", "--extra-file: expected UTF-8 text"),
+        ("short", "--extra-file line 1:"),
+        ("reserved", "--extra-file line 1:"),
+    ],
+)
+def test_extra_file_errors_do_not_modify_report(
+    tmp_path: Path, case: str, expected_error: str
+) -> None:
+    report = tmp_path / "report.txt"
+    original = b"report contains inert-term and remains untouched\r\n"
+    report.write_bytes(original)
+    terms = tmp_path / "terms.txt"
+    if case == "missing":
+        terms = tmp_path / "missing-terms.txt"
+    elif case == "directory":
+        terms.mkdir()
+    elif case == "invalid_utf8":
+        terms.write_bytes(b"valid-term\n\xff")
+    elif case == "reserved":
+        terms.write_text("runner\n", encoding="utf-8")
+    else:
+        terms.write_text("~!\n", encoding="utf-8")
+    result = run("--extra-file", str(terms), "--extra", "inert-term", "--user", SYNTH_USER, "--host", HOST, str(report))
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert expected_error in result.stderr
+    for sensitive in ("inert-term", "valid-term", "~!", "runner", str(terms), str(report)):
+        assert sensitive not in result.stderr
+    assert report.read_bytes() == original
+
+
+def test_extra_file_combines_terms_and_preserves_input(tmp_path: Path) -> None:
+    terms = tmp_path / "terms.txt"
+    original_terms = "\r\n café,term \r\n punctuation!term \r\n near-miss-term \r\n\r\n"
+    terms.write_bytes(original_terms.encode("utf-8"))
+    src = "café,term punctuation!term otherterm envterm near-miss-terms\n"
+    report = tmp_path / "report.txt"
+    report.write_text(src, encoding="utf-8")
+
+    result = run(
+        "--extra-file", str(terms), "--extra", "otherterm",
+        "--user", SYNTH_USER, "--host", HOST, str(report),
+        env={"SANITIZE_REPORTS_EXTRA": "envterm"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert report.read_bytes() == b"[REDACTED] [REDACTED] [REDACTED] [REDACTED] near-miss-terms\n"
+    assert terms.read_bytes() == original_terms.encode("utf-8")
+
+@pytest.mark.parametrize("selection", ["direct", "directory", "hardlink"])
+def test_extra_file_rejects_overlapping_report_input(tmp_path: Path, selection: str) -> None:
+    report = tmp_path / "first.md"
+    report_bytes = b"private-test-term\n"
+    report.write_bytes(report_bytes)
+    selected_dir = tmp_path / "selected"
+    selected_dir.mkdir()
+    terms = (selected_dir if selection == "directory" else tmp_path) / "terms.txt"
+    terms_bytes = b"private-test-term\n"
+    terms.write_bytes(terms_bytes)
+    selected = terms
+    if selection == "directory":
+        selected = selected_dir
+    elif selection == "hardlink":
+        selected = selected_dir / "alias.md"
+        os.link(terms, selected)
+
+    result = run("--extra-file", str(terms), str(report), str(selected), cwd=tmp_path)
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[-1].endswith(": error: --extra-file: terms file overlaps report inputs")
+    assert "private-test-term" not in result.stderr
+    assert str(terms) not in result.stderr
+    assert str(report) not in result.stderr
+    assert str(selected) not in result.stderr
+    assert terms.read_bytes() == terms_bytes
+    assert report.read_bytes() == report_bytes
 
 
 def test_idempotent(tmp_path: Path) -> None:
@@ -346,3 +466,18 @@ def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:
         pytest.fail("gitleaks is not on PATH")
     res = subprocess.run([gitleaks, "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_stdin_closed_is_a_clean_error() -> None:
+    """--stdin with fd 0 closed fails with one error line and exit 1, not a traceback (sys.stdin is None then)."""
+    # WHY sh: subprocess cannot start a child with fd 0 closed; `<&-` in a shell can. shutil.which for bandit B607.
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.fail("sh is not on PATH")
+    res = subprocess.run(
+        [sh, "-c", "exec \"$0\" \"$1\" --stdin <&-", sys.executable, str(SCRIPT)],
+        capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S,
+    )
+    assert res.returncode == 1
+    assert res.stderr == "<stdin>: error: standard input is closed\n"
+    assert "Traceback" not in res.stderr

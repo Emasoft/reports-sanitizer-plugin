@@ -75,9 +75,12 @@ CRED = re.compile(
     r"(?P<val>\\\"[^\"\\\s]{8,}\\\"|\"[^\"\s]{8,}\"|\x27[^\x27\s]{8,}\x27|[^\s\"\x27,;]{8,})",
     re.IGNORECASE,
 )
-# WHY {0,31} and not *: same quadratic backtracking on long dotted chains. With the cap a credential after a long chain is still hidden (only the start of the
-# chain stays visible). No lookbehind: tested, it stops hiding the credential.
-URL_LOGIN = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]{0,31})://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
+# WHY search the fixed separator first: an unbounded scheme prefix can backtrack quadratically on long dotted chains, a cap can miss long schemes,
+# and a lookbehind was tested and stopped hiding the credential. Scan backward instead: scheme runs are disjoint between separators, and login
+# candidates cannot scan across a second separator because slash ends them. This preserves the ASCII scheme and Unicode word-boundary grammar.
+URL_LOGIN = re.compile(r"://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
+URL_SCHEME_CHAR = re.compile(r"[A-Za-z0-9+.-]")
+URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 
@@ -258,6 +261,15 @@ def group_rules(groups: tuple[str, ...]) -> list[Rule]:
     return rules
 
 
+def url_login_repl(m: re.Match[str]) -> str:
+    for i in range(m.start() - 1, -1, -1):
+        if not URL_SCHEME_CHAR.match(m.string, i):
+            break
+        if URL_SCHEME_START.match(m.string, i):
+            return "://[REDACTED]@"
+    return m.group(0)
+
+
 def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> Rules:
     # Only the home prefix is a path risk (it carries the account name): every other path is kept as written, so no information is lost
     # (owner order 2026-11-16: "never mask file paths ... simply replace all user paths prefixes with the prefix ~/"). The home rewrite itself
@@ -269,7 +281,7 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
         ("bearer", BEARER, lambda m: f"{m.group(1)} [REDACTED]"),
         ("ssh", SSH, "[REDACTED SSH KEY]"),
         ("cred", CRED, cred_repl),
-        ("url", URL_LOGIN, lambda m: f"{m.group(1)}://[REDACTED]@"),
+        ("url", URL_LOGIN, url_login_repl),
     ]
     # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.
     home = os.path.expanduser("~")
@@ -547,6 +559,12 @@ def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], term
     """--stdin filter: the whole of stdin goes through the same rules a file gets. Write mode puts the redacted text on stdout and the
     report on stderr; --dry-run and --scan print only the report on stdout (never the input). The input is held in memory and sent to
     bun as one JSON line, so there is no size cap."""
+    # WHY the None check: with stdin closed (`<&-`, or a parent that started us without fd 0) Python sets
+    # sys.stdin to None, and `.buffer` raised an uncaught AttributeError with a traceback instead of a
+    # one-line error and exit 1 like every other input failure (UBS python.guards.deep_attr_chain).
+    if sys.stdin is None:
+        print("<stdin>: error: standard input is closed", file=sys.stderr)
+        return 1
     try:
         raw = sys.stdin.buffer.read()
     except OSError as e:
@@ -620,6 +638,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
     ap.add_argument(
+        "--extra-file",
+        type=Path,
+        metavar="FILE",
+        help="load additional literal terms from a UTF-8 file (one per line); use a private file outside report inputs",
+    )
+    ap.add_argument(
         "--user",
         action="append",
         default=[],
@@ -664,6 +688,27 @@ def main(argv: list[str] | None = None) -> int:
         if problem:
             ap.error(f"SANITIZE_REPORTS_EXTRA: {problem}")
 
+    extra_file_stat: os.stat_result | None = None
+    if args.extra_file is not None:
+        # Read only the named file: stdin belongs to the report stream. Fixed errors
+        # keep the private filename and terms out of CLI diagnostics.
+        try:
+            with args.extra_file.open(encoding="utf-8") as terms_stream:
+                extra_file_stat = os.fstat(terms_stream.fileno())
+                extra_text = terms_stream.read()
+        except OSError:
+            ap.error("--extra-file: cannot read the terms file")
+        except UnicodeError:
+            ap.error("--extra-file: expected UTF-8 text")
+        for line_number, raw in enumerate(extra_text.split("\n"), start=1):
+            v = raw.strip()
+            if not v:
+                continue
+            problem = term_problem(v)
+            if problem:
+                ap.error(f"--extra-file line {line_number}: {problem}")
+            args.extra.append(v)
+
     if args.stdin and args.paths:
         ap.error("--stdin reads standard input and takes no PATH")
     if args.stdin and args.json and mode == "write":
@@ -686,6 +731,18 @@ def main(argv: list[str] | None = None) -> int:
         if not (t.exists() or t.is_symlink()):
             ap.error(f"no such file or directory: {t}")
 
+    preflight_files = None
+    if extra_file_stat is not None and not args.stdin:
+        preflight_files = collect(targets)
+        # Check every candidate before processing the first; inode comparison catches hardlinks.
+        for candidate in preflight_files[0]:
+            try:
+                candidate_stat = candidate.stat(follow_symlinks=False)
+            except OSError:
+                ap.error("--extra-file: cannot verify report input separation")
+            if os.path.samestat(extra_file_stat, candidate_stat):
+                ap.error("--extra-file: terms file overlaps report inputs")
+
     bun = shutil.which("bun")
     # WHY two messages: telling someone with a broken plugin copy to install bun sends them the wrong way (shield_scan_cli.py splits the same way).
     if bun is None:
@@ -707,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
     nonce = secrets.token_hex(6)
 
     try:
-        files, walk_errors = collect(targets)
+        files, walk_errors = preflight_files if preflight_files is not None else collect(targets)
         for err in walk_errors:
             errors += 1
             print(f"{neutralize_controls(str(err.filename))[0]}: error: {err.strerror or type(err).__name__}", file=sys.stderr)

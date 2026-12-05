@@ -1,10 +1,12 @@
-# report-sanitizer
+# Reports Sanitizer
 
 <!--BADGES-START-->
 ![version](https://img.shields.io/badge/version-0.3.3-blue)
 <!--BADGES-END-->
 
-`sanitize-reports` redacts paths, secrets, emails and identity terms in text report files, in place, with a plain script (no LLM tokens). Use it as a backstop over `reports/` folders.
+`reports-sanitizer` is the Claude plugin name; `report-sanitizer` is the Python project name. The CLI command, `sanitize-reports`, redacts paths, secrets, emails and identity terms in text report files, in place, with a plain script (no LLM tokens). Use it as a backstop over `reports/` folders.
+
+CI runs on Linux and macOS. Running the command on Windows is untested; parsing Windows paths in report text is separate from running on Windows.
 
 ## Installation
 
@@ -17,7 +19,7 @@ The plugin needs [bun](https://bun.sh) on PATH for the TypeScript engine.
 
 ## Usage
 
-    sanitize-reports [--dry-run | --scan] [--json] [--extra TERM]... [--user NAME]... [--host NAME]... [--group NAME]... [PATH... | --stdin]
+    sanitize-reports [--dry-run | --scan] [--json] [--extra TERM]... [--extra-file FILE] [--user NAME]... [--host NAME]... [--group NAME]... [PATH... | --stdin]
 
 PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
 
@@ -28,6 +30,7 @@ Requires [bun](https://bun.sh) on PATH: the shield core (`vendor/secrets-shield-
 - `--json` prints one JSON document on stdout instead of the per-file text lines, in any mode (write mode still writes): `{"mode": "write"|"dry-run"|"scan", "files": [{"path", "replacements", "kinds": {kind: count}}], "summary": {"changed", "replacements", "skipped", "errors"}}`. It holds counts only, never a value or a position, and is not printed on exit 2 or 4. Error lines stay on stderr.
 - `--stdin` is a filter: it reads all of stdin as bytes, redacts it with the same rules a file gets (`--group` and `--extra` apply) and writes the result to stdout in one write after redaction is complete; input with no finding comes back byte for byte (CRLF and BOM kept). The `<stdin>: n replacements (kinds)` line and the `summary:` line go to stderr. It takes no PATH (exit 2) and refuses `--json` in write mode (exit 2), because stdout carries the text. With `--dry-run` or `--scan` the input is never printed: the report (or `--json`) goes to stdout with the path `<stdin>`, and `--scan` exits 3 on a finding. Input with a NUL byte in its first 8 KB or invalid UTF-8 exits 1 with nothing on stdout; a shield failure exits 4 with nothing on stdout; a stdout write error exits 1. The whole input is held in memory and sent to bun as one JSON line: no size cap.
 - `--user NAME` and `--host NAME` (each repeatable) name the account and the host to redact as `USER` and `HOST`. They REPLACE the detected names, they do not add to them: with `--user` the account name and the home-folder name are not detected, with `--host` `gethostname` and `scutil` are not called, and with neither flag detection runs as before. A value under 3 characters or a reserved name (root, user, runner, localhost) would never be redacted, so it is bad usage: the run exits 2 and names the flag, never the value. The same rule applies to every `--extra` value and to every non-empty `SANITIZE_REPORTS_EXTRA` entry (the exit-2 message then names `SANITIZE_REPORTS_EXTRA`); empty entries, from a trailing or doubled comma, are skipped. Use them on a fixture or a parity run, so the real identity of the machine is never loaded. `--extra` still adds terms. The home-path rewrite to `~` is not affected by them: it reads the home from the HOME environment variable (USERPROFILE on Windows), so a fixture run also sets HOME to a fixture folder to keep the real home out of the process.
+- `--extra-file FILE` combines file terms with `--extra` arguments and `SANITIZE_REPORTS_EXTRA` entries. Use UTF-8 text with one literal term per line; outer whitespace is trimmed and blank lines are skipped. An unreadable or non-UTF-8 file or an invalid term exits 2 before any report is processed; the diagnostic omits the private path and terms. Keep the file private and outside both the repository and the report inputs: only its path, not its terms, goes in the command arguments. Comma-separated `SANITIZE_REPORTS_EXTRA` terms stay out of the sanitizer’s command arguments, but inline assignments can still enter shell history, and environment variables can be inspected or inherited by child processes.
 
 Exit codes: 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shield core unavailable or failed (bun not on PATH, the shield bridge missing from an incomplete copy, or no answer from the bridge within its deadline: 120 s plus about 1 s per million characters of the request). When several apply, the first of 2, 4, 1, 3, 0 wins. With `--json` in write mode, a shield failure part-way prints `{"aborted": true, "files": [...]}` on stderr, listing the files already rewritten.
 
