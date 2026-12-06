@@ -6,6 +6,8 @@ import importlib.util
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("sanitize_reports", ROOT / "sanitize_reports.py")
 assert _spec is not None and _spec.loader is not None
@@ -79,11 +81,14 @@ def test_file_name_with_escape_is_shown_escaped() -> None:
     assert count == 2
 
 
-def test_extra_file_terms_linear_on_hyphen_chain() -> None:
+def test_extra_file_terms_linear_on_hyphen_chain(monkeypatch: pytest.MonkeyPatch) -> None:
     """WHY: fixpoint rounds over overlapping file terms ("alpha-" repeated, then "bravo") must not be quadratic on a long hyphen chain."""
-    rules = sr.build_rules((["synthuserzz"], [], ["alpha-", "bravo"]), ()).post
+    monkeypatch.delenv("SANITIZE_REPORTS_EXTRA", raising=False)
+    # Built as main builds them for a non-empty terms file; explicit identities, so the real account and host names are never loaded.
+    rules = sr.build_rules(sr.identity_terms(["alpha-", "bravo"], ["synthuserzz"], ["synthhostzz"]), (), file_terms=True).post
     text = "alpha-" * 16000 + "bravo"
     start = time.perf_counter()
-    sr.apply_rules_outside_markers(text, rules, None, file_terms=True)
+    out, _ = sr.apply_rules_outside_markers(text, rules, None, file_terms=True)
     elapsed = time.perf_counter() - start
+    assert out == "[REDACTED]" * 16001
     assert elapsed < LIMIT_S

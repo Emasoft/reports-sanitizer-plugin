@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import getpass
+import importlib.util
+import itertools
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -19,6 +22,11 @@ import pytest
 SUBPROCESS_TIMEOUT_S = 300
 
 SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+# Loaded in-process only for the exhaustive terms-file fixpoint check, which would need about 1,500 subprocess runs otherwise.
+_spec = importlib.util.spec_from_file_location("sanitize_reports", SCRIPT)
+assert _spec is not None and _spec.loader is not None
+sr = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sr)
 HOME = os.path.expanduser("~")
 USER = getpass.getuser()
 SYNTH_USER = "synthuser"  # passed with --user, so these tests never load the machine's real account name
@@ -409,10 +417,15 @@ def test_extra_file_rejects_terms_file_as_stdin(tmp_path: Path) -> None:
             b"alpha-" + "-".join(("12345678", "90ab", "cdef", "1234", "567890abcdef")).encode() + b"\n",
             "alpha-", "bravo", b"USER[REDACTED UUID]\n", ("--group", "uuid"),
         ),
+        # Edge-aware boundaries (terms file only): a boundary is checked only on a term edge that is a word character.
+        (b"foo_bar foo_ x\n", SYNTH_USER, "foo_", b"foo_bar [REDACTED] x\n", ()),
+        (b"alpha-beta\n", SYNTH_USER, "alpha-", b"[REDACTED]beta\n", ()),
+        (b"bravos xbravo\n", SYNTH_USER, "bravo", b"bravos xbravo\n", ()),
     ],
     ids=[
         "partial-identity", "punctuation-at-marker", "word-at-marker", "identity-at-janitor-marker",
         "longer-identity", "generated-host", "chain", "uuid-adjacency",
+        "underscore-end", "punctuation-end-before-word", "word-term-inside-words",
     ],
 )
 def test_extra_file_redaction_is_stable(
@@ -429,6 +442,47 @@ def test_extra_file_redaction_is_stable(
         result = run(*args)
         assert result.returncode == 0, result.stderr
         assert report.read_bytes() == expected
+
+
+def test_extra_file_rounds_ceiling_is_an_input_error(tmp_path: Path) -> None:
+    """WHY: USER and HOST labels are words, so these identities rewrite one segment per round with no bound; the input must fail, unwritten."""
+    user, host = "host-admin", "user-box"
+    assert sr.term_problem(user) is None and sr.term_problem(host) is None
+    terms = tmp_path / "terms.txt"
+    terms.write_text("bravo\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    # Each round settles one hyphen piece: k repeats need 2k+1 rounds (measured), so k = MAX_TERM_ROUNDS is far past the ceiling.
+    original = ("host-admin" + "-box-admin" * sr.MAX_TERM_ROUNDS + "\n").encode()
+    report.write_bytes(original)
+    result = run("--extra-file", str(terms), "--user", user, "--host", host, str(report))
+    assert result.returncode == 1
+    assert report.read_bytes() == original
+    assert user not in result.stderr and host not in result.stderr
+    assert "did not settle" in result.stderr
+    with report.open("rb") as source:
+        piped = run("--stdin", "--extra-file", str(terms), "--user", user, "--host", host, stdin=source.fileno())
+    assert piped.returncode == 1
+    assert piped.stdout == ""
+    assert user not in piped.stderr and host not in piped.stderr
+
+
+def test_extra_file_rounds_exhaustive_fixpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every string of up to 4 tokens: the terms-file post rules are a fixpoint after one run, well inside the round ceiling."""
+    monkeypatch.delenv("SANITIZE_REPORTS_EXTRA", raising=False)
+    # As main builds them for a non-empty terms file; explicit identities, so the real account and host names are never loaded.
+    rules = sr.build_rules(sr.identity_terms(["bravo"], ["alpha-"], [HOST]), (), file_terms=True).post
+    marker_span = re.compile("|".join([sr.SHIELD_MARKER_SOURCE, sr.PROTECT.pattern]))
+    tokens = ["alpha-", "bravo", "x", "-", "[REDACTED]", " "]
+    max_rounds = 0
+    for length in range(5):
+        for parts in itertools.product(tokens, repeat=length):
+            text = "".join(parts)
+            once, _ = sr.apply_rules_outside_markers(text, rules, None, file_terms=True)
+            twice, _ = sr.apply_rules_outside_markers(once, rules, None, file_terms=True)
+            assert twice == once, text
+            max_rounds = max(max_rounds, sr.apply_term_rounds(text, rules, marker_span, False)[2])
+    print(f"exhaustive max rounds: {max_rounds}")
+    assert max_rounds < sr.MAX_TERM_ROUNDS
 
 
 def test_idempotent(tmp_path: Path) -> None:
