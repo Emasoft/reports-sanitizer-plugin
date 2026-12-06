@@ -4,7 +4,7 @@ title: Load private extra redaction terms from a file
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-06T12:11:54+0100
+updated: 2026-12-06T12:23:03+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -15,7 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:17+0100
-implementation-commits: [0affa8b8d8710d36182acbd8886bc3286b3b781c, 868ff5d90f95dd9542c5f95067afdfe675b669e4, e96c221, 75a3026, af6a66c, 37967bc, cc3741c]
+implementation-commits: [0affa8b8d8710d36182acbd8886bc3286b3b781c, 868ff5d90f95dd9542c5f95067afdfe675b669e4, e96c2210fc01fde5452e6c1fb2ac48ae5fd840de, 75a3026aa6305e50f60a663c61e50c3ae1267276, af6a66cbd0c538234d7e6d4c28b7b30f1b7ddcca, 37967bcc0b521512fe93e22a22712f8b8c29e08b, cc3741c1b51e96bb27b07afed801114345c84841]
 ---
 
 # Load private extra redaction terms from a file
