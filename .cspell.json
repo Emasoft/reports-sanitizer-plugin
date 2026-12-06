@@ -178,6 +178,19 @@
     "ababababab",
     "bunx",
     "ungated",
+    "closefd",
+    "devitalization",
+    "fixpoint",
+    "fstat",
+    "getuser",
+    "hardlink",
+    "hardlinks",
+    "neighbour",
+    "NONBLOCK",
+    "nonregular",
+    "ONMZLICE",
+    "RDONLY",
+    "tlsv",
     "unparseable",
     "unpkg",
     "unpushed",
@@ -540,5 +553,16 @@
     "fixturehost",
     "TRUNCATEDBODY",
     "SECONDBODY"
+  ],
+  "overrides": [
+    {
+      "filename": ["tests/**", ".cspell.json"],
+      "words": ["synthhostzz", "synthuserzz", "xbravo"]
+    },
+    {
+      "filename": [".claude/project/memory/**", ".cspell.json"],
+      "ignoreRegExpList": ["\\bATOM-[A-Z0-9]{4}-[A-Z0-9]{4}\\b"],
+      "words": ["untracks"]
+    }
   ]
 }
