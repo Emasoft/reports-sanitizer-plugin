@@ -4,7 +4,7 @@ title: Load private extra redaction terms from a file
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-06T12:23:03+0100
+updated: 2026-12-06T12:39:04+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -44,3 +44,4 @@ Measured max 2 rounds, in-process post stage only; CLI round counts not measured
 Known limits: --json kinds and replacements can count one location twice across rounds; two overlapping extra terms are not merged (ab-cd + cd-ef on ab-cd-ef leave -ef).
 Step-1 red/green claims in 75a3026's body rest on the worker report; not independently rerun at 75a3026.
 Also implements: e96c221 carries URL-login (TRDD-2SVDBTAT) and README devitalization (TRDD-3CT5ATK4) changes.
+Follow-up (unowned until scheduled): fix the round double count by tracking which spans earlier rounds produced, not by matching label text (a source can contain HOST). A label-text attempt and an unneeded UUID guard were discarded 2026-12-06; diff in reports_dev/overlap-fix/20261206-counts-discarded.diff.
