@@ -4,7 +4,7 @@ title: Load private extra redaction terms from a file
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-01T08:38:48+0100
+updated: 2026-12-06T12:11:54+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -15,7 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:17+0100
-implementation-commits: [0affa8b8d8710d36182acbd8886bc3286b3b781c, 868ff5d90f95dd9542c5f95067afdfe675b669e4]
+implementation-commits: [0affa8b8d8710d36182acbd8886bc3286b3b781c, 868ff5d90f95dd9542c5f95067afdfe675b669e4, e96c221, 75a3026, af6a66c, 37967bc, cc3741c]
 ---
 
 # Load private extra redaction terms from a file
@@ -33,3 +33,14 @@ Local acceptance: focused cases passed for UTF-8 literal terms, argv/env combina
 ## Acceptance checklist
 
 - [x] Focused tests passed for UTF-8 literal terms, argv and env combination, and invalid or overlapping files failing before writes without echoing terms. CLI help, README, and skill document the option and private file placement.
+
+## Overlap fix 2026-12-06
+
+Commits: e96c221 (review hardening), 75a3026 (tests), af6a66c (fix), 37967bc (tests), cc3741c (docs).
+partial-identity expectation changed from alpha-[REDACTED] to USER[REDACTED]: the old value cannot be stable, because on pass two alpha- sits next to a bracket and the identity rule matches.
+Design: with a non-empty terms file, terms check a word boundary only on an edge that is a word character; user, host and extra match on the same round input sliced at protected spans; overlapping identity+extra merge to one [REDACTED]; rounds repeat until no change, capped at MAX_TERM_ROUNDS=8, cap = file error, nothing written.
+Applies to all terms (detected identities, --extra, env) when a terms file is non-empty; no test covers a detected non-override identity on this path.
+Measured max 2 rounds, in-process post stage only; CLI round counts not measured.
+Known limits: --json kinds and replacements can count one location twice across rounds; two overlapping extra terms are not merged (ab-cd + cd-ef on ab-cd-ef leave -ef).
+Step-1 red/green claims in 75a3026's body rest on the worker report; not independently rerun at 75a3026.
+Also implements: e96c221 carries URL-login (TRDD-2SVDBTAT) and README devitalization (TRDD-3CT5ATK4) changes.
