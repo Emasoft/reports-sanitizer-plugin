@@ -218,10 +218,21 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
     )
 
 
-def term_regex(terms: list[str]) -> re.Pattern[str] | None:
+def term_regex(terms: list[str], *, edge_aware: bool = False) -> re.Pattern[str] | None:
     if not terms:
         return None
-    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
+    if not edge_aware:
+        return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
+    # WHY edge-aware boundaries on the terms-file path (TRDD-LMW9LHXZ): a boundary is checked only on a term edge that is itself a word
+    # character. A term edge that is punctuation ("alpha-") already ends the word, so a bracket label written next to it can no longer
+    # turn a miss into a hit on the next run; together with the rounds in apply_term_rounds the output is a fixpoint reached in a bounded
+    # number of rounds. Decided per term with re.match(r"\w"), the same class the lookarounds test.
+    alternatives = []
+    for t in sorted(terms, key=len, reverse=True):
+        before = r"(?<!\w)" if re.match(r"\w", t[0]) else ""
+        after = r"(?!\w)" if re.match(r"\w", t[-1]) else ""
+        alternatives.append(before + re.escape(t) + after)
+    return re.compile("|".join(alternatives), re.IGNORECASE)
 
 
 Rule = tuple[str, re.Pattern[str], Repl]
@@ -279,7 +290,7 @@ def url_login_repl(m: re.Match[str]) -> str:
     return m.group(0)
 
 
-def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...]) -> Rules:
+def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str, ...], *, file_terms: bool = False) -> Rules:
     # Only the home prefix is a path risk (it carries the account name): every other path is kept as written, so no information is lost
     # (owner order 2026-11-16: "never mask file paths ... simply replace all user paths prefixes with the prefix ~/"). The home rewrite itself
     # is the shield core redactHome (Shield.home), run between the pre and post rules by sanitize_text.
@@ -297,10 +308,11 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     homes = sorted({h for h in (home, os.path.realpath(home)) if h.count("/") >= 2})
     # UUIDs run first; then user and host identity rules run before extra terms.
     post: list[Rule] = [("uuid", UUID, "[REDACTED UUID]")] if "uuid" in groups else []
+    # file_terms (a non-empty --extra-file): every term list, including --extra, SANITIZE_REPORTS_EXTRA and the identities, uses edge-aware boundaries.
     for kind, rx, label in (
-        ("identity", term_regex(terms[0]), "USER"),
-        ("identity", term_regex(terms[1]), "HOST"),
-        ("extra", term_regex(terms[2]), "[REDACTED]"),
+        ("identity", term_regex(terms[0], edge_aware=file_terms), "USER"),
+        ("identity", term_regex(terms[1], edge_aware=file_terms), "HOST"),
+        ("extra", term_regex(terms[2], edge_aware=file_terms), "[REDACTED]"),
     ):
         if rx is not None:
             post.append((kind, rx, label))
@@ -330,6 +342,71 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
     return text, counts
 
 
+# WHY a ceiling on the terms-file rounds (TRDD-LMW9LHXZ): a bracket label never enables a neighbour match, but the USER and HOST labels are
+# words, so identities that end where another begins (user "host-admin", host "user-box" on "host-admin-box-admin-box-...") can rewrite one
+# segment per round with no bound. Measured in-process on the post stage only: the inputs of the parametrized stability cases take at most 2
+# changing rounds (generated-host) and the exhaustive check takes at most 1; 8 leaves a wide margin. A text that does not settle is an input error.
+MAX_TERM_ROUNDS = 8
+
+
+class TermRoundsError(Exception):
+    """The identity and extra terms did not reach a fixpoint within MAX_TERM_ROUNDS rounds; the input is reported as an error and not written."""
+
+
+def apply_term_rounds(text: str, rules: list[Rule], marker_span: re.Pattern[str], uuid_first: bool) -> tuple[str, Counter[str], int]:
+    """Terms-file post rules: rounds until a round changes nothing. Returns the text, the counts and the number of changing rounds."""
+    counts: Counter[str] = Counter()
+
+    def gap_round(gap: str) -> str:
+        # Find the user, host and extra matches on the SAME gap text before applying any of them: applying one rule first could cut or
+        # create a match of the next, which is what made two runs differ. Overlapping matches (not merely adjacent ones) form one
+        # component: any extra hit makes it one [REDACTED], otherwise USER wins over HOST.
+        found: list[tuple[int, int, str, str]] = []
+        for kind, rx, label in rules:
+            found += [(m.start(), m.end(), kind, str(label)) for m in rx.finditer(gap)]
+        if not found:
+            return gap
+        found.sort()
+        pieces: list[str] = []
+        pos = 0
+        i = 0
+        while i < len(found):
+            start, end, _, _ = found[i]
+            members = [found[i]]
+            i += 1
+            while i < len(found) and found[i][0] < end:
+                end = max(end, found[i][1])
+                members.append(found[i])
+                i += 1
+            if any(k == "extra" for _, _, k, _ in members):
+                kind, label = "extra", "[REDACTED]"
+            else:
+                kind, label = "identity", "USER" if any(lb == "USER" for _, _, _, lb in members) else "HOST"
+            if label != gap[start:end]:
+                counts[kind] += 1
+            pieces += [gap[pos:start], label]
+            pos = end
+        pieces.append(gap[pos:])
+        return "".join(pieces)
+
+    for rounds in range(MAX_TERM_ROUNDS + 1):
+        out: list[str] = []
+        pos = 0
+        for m in marker_span.finditer(text):
+            marker = m.group(0)
+            if uuid_first and UUID.fullmatch(marker):
+                marker = "[REDACTED UUID]"
+                counts["uuid"] += 1
+            out += [gap_round(text[pos : m.start()]), marker]
+            pos = m.end()
+        out.append(gap_round(text[pos:]))
+        new_text = "".join(out)
+        if new_text == text:
+            return text, counts, rounds
+        text = new_text
+    raise TermRoundsError(f"identity and extra terms did not settle within {MAX_TERM_ROUNDS} rounds")
+
+
 def apply_rules_outside_markers(
     text: str, rules: list[Rule], nonce: str | None = None, *, file_terms: bool = False
 ) -> tuple[str, Counter[str]]:
@@ -347,6 +424,9 @@ def apply_rules_outside_markers(
             sources.append(UUID.pattern)
             rules = rules[1:]
         marker_span = re.compile("|".join(sources))
+        # WHY rounds: protected spans are recomputed on the current text each round, so a label written in one round is protected in the next.
+        term_text, term_counts, _ = apply_term_rounds(text, rules, marker_span, uuid_first)
+        return term_text, term_counts
 
     counts: Counter[str] = Counter()
     out: list[str] = []
@@ -610,7 +690,7 @@ def run_stdin(
     except UnicodeDecodeError:
         print("<stdin>: error: input is not valid UTF-8", file=sys.stderr)
         return 1
-    rules = build_rules(terms, groups)
+    rules = build_rules(terms, groups, file_terms=file_terms)
     shield = Shield(bun)
     try:
         new_text, counts = sanitize_text(text, rules, shield, secrets.token_hex(6), file_terms=file_terms)
@@ -618,6 +698,10 @@ def run_stdin(
         # Fail closed: nothing has been written to stdout yet.
         print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
         return 4
+    except TermRoundsError as e:
+        # Same as a file error: nothing has been written to stdout yet, and the message carries no term.
+        print(f"<stdin>: error: {e}", file=sys.stderr)
+        return 1
     finally:
         shield.close()
 
@@ -816,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     terms = identity_terms(args.extra, args.user, args.host)
     if args.stdin:
         return run_stdin(args, mode, groups, terms, bun, file_terms=file_terms)
-    rules = build_rules(terms, groups)
+    rules = build_rules(terms, groups, file_terms=file_terms)
     changed = skipped = errors = total = 0
     file_records: list[dict[str, object]] = []
     shield = Shield(bun)
@@ -877,6 +961,11 @@ def main(argv: list[str] | None = None) -> int:
                 errors += 1
                 # WHY the name is neutralized: a file name can carry ESC, bidi or control characters that would reach the terminal.
                 print(f"{neutralize_controls(str(f))[0]}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+            except TermRoundsError as e:
+                # WHY a file error and not a partial write: the terms did not settle, so no output is known to be stable; the file is left
+                # as it was. The message is fixed (no term, no text); only the neutralized path is shown, as for every file error.
+                errors += 1
+                print(f"{neutralize_controls(str(f))[0]}: error: {e}", file=sys.stderr)
     except ShieldError as e:
         # Fail closed: the file being processed was not written.
         print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
