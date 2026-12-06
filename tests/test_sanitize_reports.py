@@ -392,26 +392,38 @@ def test_extra_file_rejects_terms_file_as_stdin(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "user", "term", "expected"),
+    ("source", "user", "term", "expected", "extra_args"),
     [
-        (b"alpha-bravo\n", "alpha-", "bravo", b"alpha-[REDACTED]\n"),
-        (b"alpha-[REDACTED]\n", SYNTH_USER, "alpha-", b"[REDACTED][REDACTED]\n"),
-        (b"[REDACTED]bravo\n", SYNTH_USER, "bravo", b"[REDACTED][REDACTED]\n"),
-        (b"alpha-[JANITOR-REDACTED:manual]\n", "alpha-", "bravo", b"USER[JANITOR-REDACTED:manual]\n"),
-        (b"alpha-bravo\n", "alpha-bravo", "bravo", b"[REDACTED]\n"),
-        (f"{HOST}\n".encode(), SYNTH_USER, "HOST", b"[REDACTED]\n"),
+        # WHY: the old value cannot be stable: on pass two "alpha-" sits next to a bracket and the identity rule matches, so a stable output must hide the identity.
+        (b"alpha-bravo\n", "alpha-", "bravo", b"USER[REDACTED]\n", ()),
+        (b"alpha-[REDACTED]\n", SYNTH_USER, "alpha-", b"[REDACTED][REDACTED]\n", ()),
+        (b"[REDACTED]bravo\n", SYNTH_USER, "bravo", b"[REDACTED][REDACTED]\n", ()),
+        (b"alpha-[JANITOR-REDACTED:manual]\n", "alpha-", "bravo", b"USER[JANITOR-REDACTED:manual]\n", ()),
+        (b"alpha-bravo\n", "alpha-bravo", "bravo", b"[REDACTED]\n", ()),
+        (f"{HOST}\n".encode(), SYNTH_USER, "HOST", b"[REDACTED]\n", ()),
+        (
+            b"alpha-alpha-alpha-bravo\n", SYNTH_USER, ("alpha-", "bravo"),
+            b"[REDACTED][REDACTED][REDACTED][REDACTED]\n", (),
+        ),
+        (
+            b"alpha-" + "-".join(("12345678", "90ab", "cdef", "1234", "567890abcdef")).encode() + b"\n",
+            "alpha-", "bravo", b"USER[REDACTED UUID]\n", ("--group", "uuid"),
+        ),
     ],
     ids=[
         "partial-identity", "punctuation-at-marker", "word-at-marker", "identity-at-janitor-marker",
-        "longer-identity", "generated-host",
+        "longer-identity", "generated-host", "chain", "uuid-adjacency",
     ],
 )
-def test_extra_file_redaction_is_stable(tmp_path: Path, source: bytes, user: str, term: str, expected: bytes) -> None:
+def test_extra_file_redaction_is_stable(
+    tmp_path: Path, source: bytes, user: str, term: str | tuple[str, ...], expected: bytes, extra_args: tuple[str, ...]
+) -> None:
     terms = tmp_path / "terms.txt"
-    terms.write_text(term + "\n", encoding="utf-8")
+    lines = (term,) if isinstance(term, str) else term
+    terms.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
     report = tmp_path / "report.txt"
     report.write_bytes(source)
-    args = ("--extra-file", str(terms), "--user", user, "--host", HOST, str(report))
+    args = ("--extra-file", str(terms), "--user", user, "--host", HOST, *extra_args, str(report))
 
     for _ in range(2):
         result = run(*args)

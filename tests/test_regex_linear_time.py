@@ -77,3 +77,13 @@ def test_file_name_with_escape_is_shown_escaped() -> None:
     shown, count = sr.neutralize_controls("report\x1b[31m" + chr(0x202E) + "dm.exe")
     assert shown == "report<U+202E>dm.exe"
     assert count == 2
+
+
+def test_extra_file_terms_linear_on_hyphen_chain() -> None:
+    """WHY: fixpoint rounds over overlapping file terms ("alpha-" repeated, then "bravo") must not be quadratic on a long hyphen chain."""
+    rules = sr.build_rules((["synthuserzz"], [], ["alpha-", "bravo"]), ()).post
+    text = "alpha-" * 16000 + "bravo"
+    start = time.perf_counter()
+    sr.apply_rules_outside_markers(text, rules, None, file_terms=True)
+    elapsed = time.perf_counter() - start
+    assert elapsed < LIMIT_S
