@@ -444,6 +444,20 @@ def test_extra_file_redaction_is_stable(
         assert report.read_bytes() == expected
 
 
+def test_extra_file_counts_each_uuid_once(tmp_path: Path) -> None:
+    """Pins the kinds counts with --group uuid and a terms file: one uuid, one identity and one extra hit (the round loop protects [REDACTED UUID] after round 0)."""
+    uuid = "-".join(("12345678", "90ab", "cdef", "1234", "567890abcdef"))
+    terms = tmp_path / "terms.txt"
+    terms.write_text("bravo\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    report.write_text(f"alpha-bravo {uuid}\n", encoding="utf-8")
+    result = run("--json", "--dry-run", "--extra-file", str(terms), "--user", "alpha-", "--host", HOST, "--group", "uuid", str(report))
+    assert result.returncode == 0, result.stderr
+    files = json.loads(result.stdout)["files"]
+    assert len(files) == 1
+    assert files[0]["kinds"] == {"extra": 1, "identity": 1, "uuid": 1}
+
+
 def test_extra_file_rounds_ceiling_is_an_input_error(tmp_path: Path) -> None:
     """WHY: USER and HOST labels are words, so these identities rewrite one segment per round with no bound; the input must fail, unwritten."""
     user, host = "host-admin", "user-box"
