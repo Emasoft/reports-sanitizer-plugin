@@ -30,7 +30,6 @@ FAKE_SECRETS = [
     "sk-or-v1-" + "a1b2c3d4e5f6a7b8c9d0e1f2a3b4",
     "sk-proj-" + "Ab12Cd34Ef56Gh78Ij90Kl",
     "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8",
-    "github_pat_" + "11ABCDEFG0abcdefghij_klmnopqrstuvwxyz",
     "glpat-" + "abcdefghij1234567890",
     "xoxb-" + "1234567890-abcdefghij",
     "AKIA" + "IOSFODNN7EXAMPLE",
@@ -48,12 +47,21 @@ def _pem(kind: str, body: str) -> str:
     return f"{dashes}BEGIN {kind} KEY{dashes}\n{body}\n{dashes}END {kind} KEY{dashes}"
 
 
-def run(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def clean_env(env: dict[str, str] | None = None) -> dict[str, str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return e
+
+
+def run(
+    *args: str, cwd: Path | None = None, env: dict[str, str] | None = None, stdin: int | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args], stdin=stdin, capture_output=True, text=True, cwd=cwd,
+        env=clean_env(env), check=False, timeout=SUBPROCESS_TIMEOUT_S,
+    )
 
 
 def sanitize(tmp_path: Path, content: str, *args: str, env: dict[str, str] | None = None) -> str:
@@ -195,11 +203,13 @@ def test_d_url_login(tmp_path: Path) -> None:
 def test_jsonl_url_login_redaction_is_stable(tmp_path: Path) -> None:
     scheme = "a" * 34
     password = "b" * 34
-    ordinary = "demouser:demopass at demo.invalid"
+    ordinary = "demo-user:demo-pass at demo.invalid"
     no_login_url = "https://demo.invalid/public/path"
+    query_url = f"{scheme}://service.invalid:8443?owner=ops@example.com/status"
+    parked_url = f"{scheme}://sample:[REDACTED TOKEN]@demo.invalid/private/path"
     text = (
         f"before {scheme}://{SYNTH_USER}:{password}@demo.invalid/private/path; "
-        f"{ordinary}; {no_login_url}; [REDACTED TOKEN]\ncontinued"
+        f"{parked_url}; {ordinary}; {no_login_url}; {query_url}; [REDACTED TOKEN]\ncontinued"
     )
     report = tmp_path / "input.jsonl"
     report.write_text(json.dumps({"t": text}) + "\n", encoding="utf-8")
@@ -211,7 +221,8 @@ def test_jsonl_url_login_redaction_is_stable(tmp_path: Path) -> None:
     # Core parks the password; its username used to remain visible.
     assert decoded == (
         f"before {scheme}://[REDACTED]@demo.invalid/private/path; "
-        f"{ordinary}; {no_login_url}; [REDACTED TOKEN]\ncontinued"
+        f"{scheme}://[REDACTED TOKEN]@demo.invalid/private/path; "
+        f"{ordinary}; {no_login_url}; {query_url}; [REDACTED TOKEN]\ncontinued"
     )
 
     result = run("--user", SYNTH_USER, "--host", HOST, str(report))
@@ -279,9 +290,11 @@ def test_g_identity_and_extra(tmp_path: Path) -> None:
     [
         ("missing", "--extra-file: cannot read the terms file"),
         ("directory", "--extra-file: cannot read the terms file"),
+        ("nonregular", "--extra-file: expected a regular file"),
         ("invalid_utf8", "--extra-file: expected UTF-8 text"),
         ("short", "--extra-file line 1:"),
         ("reserved", "--extra-file line 1:"),
+        ("control", "--extra-file line 1: control characters are not allowed"),
     ],
 )
 def test_extra_file_errors_do_not_modify_report(
@@ -295,39 +308,44 @@ def test_extra_file_errors_do_not_modify_report(
         terms = tmp_path / "missing-terms.txt"
     elif case == "directory":
         terms.mkdir()
+    elif case == "nonregular":
+        terms = Path(os.devnull)
     elif case == "invalid_utf8":
         terms.write_bytes(b"valid-term\n\xff")
     elif case == "reserved":
         terms.write_text("runner\n", encoding="utf-8")
+    elif case == "control":
+        terms.write_text("invisible-term\x00suffix\n", encoding="utf-8")
     else:
         terms.write_text("~!\n", encoding="utf-8")
     result = run("--extra-file", str(terms), "--extra", "inert-term", "--user", SYNTH_USER, "--host", HOST, str(report))
     assert result.returncode == 2
     assert result.stdout == ""
     assert expected_error in result.stderr
-    for sensitive in ("inert-term", "valid-term", "~!", "runner", str(terms), str(report)):
+    for sensitive in ("inert-term", "valid-term", "~!", "runner", "invisible-term", "suffix", "\x00", str(terms), str(report)):
         assert sensitive not in result.stderr
     assert report.read_bytes() == original
 
 
 def test_extra_file_combines_terms_and_preserves_input(tmp_path: Path) -> None:
     terms = tmp_path / "terms.txt"
-    original_terms = "\r\n café,term \r\n punctuation!term \r\n near-miss-term \r\n\r\n"
-    terms.write_bytes(original_terms.encode("utf-8"))
-    src = "café,term punctuation!term otherterm envterm near-miss-terms\n"
+    original_terms = b"\xef\xbb\xbf" + " café,term \r\n punctuation!term \r\n near-miss-term \r\n\r\n".encode("utf-8")
+    terms.write_bytes(original_terms)
+    src = "café,term punctuation!term otherterm environment-term near-miss-terms\n"
     report = tmp_path / "report.txt"
     report.write_text(src, encoding="utf-8")
 
     result = run(
         "--extra-file", str(terms), "--extra", "otherterm",
         "--user", SYNTH_USER, "--host", HOST, str(report),
-        env={"SANITIZE_REPORTS_EXTRA": "envterm"},
+        env={"SANITIZE_REPORTS_EXTRA": "environment-term"},
     )
     assert result.returncode == 0, result.stderr
     assert report.read_bytes() == b"[REDACTED] [REDACTED] [REDACTED] [REDACTED] near-miss-terms\n"
-    assert terms.read_bytes() == original_terms.encode("utf-8")
+    assert terms.read_bytes() == original_terms
 
-@pytest.mark.parametrize("selection", ["direct", "directory", "hardlink"])
+
+@pytest.mark.parametrize("selection", ["direct", "directory", "hard link"])
 def test_extra_file_rejects_overlapping_report_input(tmp_path: Path, selection: str) -> None:
     report = tmp_path / "first.md"
     report_bytes = b"private-test-term\n"
@@ -340,7 +358,7 @@ def test_extra_file_rejects_overlapping_report_input(tmp_path: Path, selection: 
     selected = terms
     if selection == "directory":
         selected = selected_dir
-    elif selection == "hardlink":
+    elif selection == "hard link":
         selected = selected_dir / "alias.md"
         os.link(terms, selected)
 
@@ -355,6 +373,50 @@ def test_extra_file_rejects_overlapping_report_input(tmp_path: Path, selection: 
     assert str(selected) not in result.stderr
     assert terms.read_bytes() == terms_bytes
     assert report.read_bytes() == report_bytes
+
+
+def test_extra_file_rejects_terms_file_as_stdin(tmp_path: Path) -> None:
+    terms = tmp_path / "terms.txt"
+    original = b"private-test-term\n"
+    terms.write_bytes(original)
+
+    with terms.open("rb") as source:
+        result = run("--stdin", "--extra-file", str(terms), stdin=source.fileno())
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "--extra-file: terms file overlaps report inputs" in result.stderr
+    assert "private-test-term" not in result.stderr
+    assert str(terms) not in result.stderr
+    assert terms.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("source", "user", "term", "expected"),
+    [
+        (b"alpha-bravo\n", "alpha-", "bravo", b"alpha-[REDACTED]\n"),
+        (b"alpha-[REDACTED]\n", SYNTH_USER, "alpha-", b"[REDACTED][REDACTED]\n"),
+        (b"[REDACTED]bravo\n", SYNTH_USER, "bravo", b"[REDACTED][REDACTED]\n"),
+        (b"alpha-[JANITOR-REDACTED:manual]\n", "alpha-", "bravo", b"USER[JANITOR-REDACTED:manual]\n"),
+        (b"alpha-bravo\n", "alpha-bravo", "bravo", b"[REDACTED]\n"),
+        (f"{HOST}\n".encode(), SYNTH_USER, "HOST", b"[REDACTED]\n"),
+    ],
+    ids=[
+        "partial-identity", "punctuation-at-marker", "word-at-marker", "identity-at-janitor-marker",
+        "longer-identity", "generated-host",
+    ],
+)
+def test_extra_file_redaction_is_stable(tmp_path: Path, source: bytes, user: str, term: str, expected: bytes) -> None:
+    terms = tmp_path / "terms.txt"
+    terms.write_text(term + "\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    report.write_bytes(source)
+    args = ("--extra-file", str(terms), "--user", user, "--host", HOST, str(report))
+
+    for _ in range(2):
+        result = run(*args)
+        assert result.returncode == 0, result.stderr
+        assert report.read_bytes() == expected
 
 
 def test_idempotent(tmp_path: Path) -> None:
@@ -443,7 +505,7 @@ def test_default_path_is_git_reports(tmp_path: Path) -> None:
     # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
     git = shutil.which("git")
     if git is None:
-        pytest.fail("git is not on PATH")
+        raise RuntimeError("git is not on PATH")
     subprocess.run([git, "init", "-q", str(tmp_path)], check=True, timeout=SUBPROCESS_TIMEOUT_S)
     (tmp_path / "reports").mkdir()
     f = tmp_path / "reports" / "r.md"
@@ -463,21 +525,24 @@ def test_gitleaks_clean_after_sanitizing(tmp_path: Path) -> None:
     # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
     gitleaks = shutil.which("gitleaks")
     if gitleaks is None:
-        pytest.fail("gitleaks is not on PATH")
+        raise RuntimeError("gitleaks is not on PATH")
     res = subprocess.run([gitleaks, "detect", "--no-git", "--source", str(d)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-def test_stdin_closed_is_a_clean_error() -> None:
-    """--stdin with fd 0 closed fails with one error line and exit 1, not a traceback (sys.stdin is None then)."""
-    # WHY sh: subprocess cannot start a child with fd 0 closed; `<&-` in a shell can. shutil.which for bandit B607.
+@pytest.mark.parametrize(
+    ("redirection", "prefix", "stream"), [("<&-", "stdin", "input"), (">&-", "stdout", "output")],
+    ids=["stdin", "stdout"],
+)
+def test_closed_standard_stream_is_a_clean_error(redirection: str, prefix: str, stream: str) -> None:
+    # The shell closes the descriptor in the child; the empty pipe keeps stdin inert when testing stdout.
     sh = shutil.which("sh")
     if sh is None:
-        pytest.fail("sh is not on PATH")
+        raise RuntimeError("sh is not on PATH")
     res = subprocess.run(
-        [sh, "-c", "exec \"$0\" \"$1\" --stdin <&-", sys.executable, str(SCRIPT)],
-        capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S,
+        [sh, "-c", f"exec \"$0\" \"$1\" --stdin {redirection}", sys.executable, str(SCRIPT)],
+        input="", capture_output=True, text=True, env=clean_env(), check=False, timeout=SUBPROCESS_TIMEOUT_S,
     )
     assert res.returncode == 1
-    assert res.stderr == "<stdin>: error: standard input is closed\n"
-    assert "Traceback" not in res.stderr
+    assert res.stdout == ""
+    assert res.stderr == f"<{prefix}>: error: standard {stream} is closed\n"

@@ -23,6 +23,7 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -75,19 +76,21 @@ CRED = re.compile(
     r"(?P<val>\\\"[^\"\\\s]{8,}\\\"|\"[^\"\s]{8,}\"|\x27[^\x27\s]{8,}\x27|[^\s\"\x27,;]{8,})",
     re.IGNORECASE,
 )
+PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 # WHY search the fixed separator first: an unbounded scheme prefix can backtrack quadratically on long dotted chains, a cap can miss long schemes,
 # and a lookbehind was tested and stopped hiding the credential. Scan backward instead: scheme runs are disjoint between separators, and login
 # candidates cannot scan across a second separator because slash ends them. This preserves the ASCII scheme and Unicode word-boundary grammar.
-URL_LOGIN = re.compile(r"://[^/\s:@\"\x27]+:[^/\s@\"\x27]+@")
+URL_LOGIN = re.compile(rf"://[^/\s:@\"\x27]+:(?P<password>{PROTECT.pattern}|[^/\s@\"\x27]+)@")
+URL_PORT_QUERY = re.compile(r"[0-9]{1,5}\?[^#=]*=")
 URL_SCHEME_CHAR = re.compile(r"[A-Za-z0-9+.-]")
 URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
-PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
-# Spans the term rules must never rewrite: the secret-shield marker and the janitor marker. WHY: restore parses a shield marker and a changed Type or ID breaks it (TRDD-RMZBXBU1); the term rules run after the sentinels are restored, so PROTECT does not cover them.
+# Post rules run after marker restoration. Keep the legacy marker grammar unless the terms file
+# supplies terms; that path also protects PROTECT labels and parked Core marks.
 # The shield part MUST stay equal to SHIELD_MARKER in vendor/secrets-shield-core/core/marker.ts:9 (UUID_V4 at marker.ts:6); tests/test_shield_marker.py compares the two.
 SHIELD_MARKER_SOURCE = r"\[REDACTED-BY-SECRET-SHIELD\. Type: [A-Za-z0-9_-]+\. ID: [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\]"
 MARKER_SPAN = re.compile(SHIELD_MARKER_SOURCE + r"|\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]")
@@ -266,7 +269,13 @@ def url_login_repl(m: re.Match[str]) -> str:
         if not URL_SCHEME_CHAR.match(m.string, i):
             break
         if URL_SCHEME_START.match(m.string, i):
-            return "://[REDACTED]@"
+            # A port followed by a query assignment is not userinfo. A fragment cannot supply the equals sign.
+            if URL_PORT_QUERY.match(m.string, m.start("password"), m.end("password")):
+                break
+            # Only actual PROTECT spans survive. Fresh Core placeholders have a different grammar
+            # and still collapse with the rest of the login, as they did before this pass.
+            markers = "".join(marker.group(0) for marker in PROTECT.finditer(m.string, m.start(), m.end()))
+            return "://" + (markers or "[REDACTED]") + "@"
     return m.group(0)
 
 
@@ -286,7 +295,7 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.
     home = os.path.expanduser("~")
     homes = sorted({h for h in (home, os.path.realpath(home)) if h.count("/") >= 2})
-    # The uuid group runs first among the post rules, so an --extra term that is part of a UUID cannot split it before it is hidden.
+    # UUIDs run first; then user and host identity rules run before extra terms.
     post: list[Rule] = [("uuid", UUID, "[REDACTED UUID]")] if "uuid" in groups else []
     for kind, rx, label in (
         ("identity", term_regex(terms[0]), "USER"),
@@ -321,14 +330,34 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
     return text, counts
 
 
-def apply_rules_outside_markers(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
-    # WHY (TRDD-RMZBXBU1): a term inside a marker (a user named stripe, a hex prefix of the ID) must not change it: restore parses the Type and the ID. Only the gaps between marker spans go through the rules; the spans are kept verbatim.
+def apply_rules_outside_markers(
+    text: str, rules: list[Rule], nonce: str | None = None, *, file_terms: bool = False
+) -> tuple[str, Counter[str]]:
+    # Keep the legacy argv/env path, including an empty terms file. For file terms,
+    # also protect the PROTECT labels and parked Core marks from literal matching.
+    marker_span = MARKER_SPAN
+    uuid_first = False
+    if file_terms and rules and rules[-1][0] == "extra":
+        sources = [SHIELD_MARKER_SOURCE, PROTECT.pattern]
+        if nonce is not None:
+            sources.append(rf"\[REDACTED-{re.escape(nonce)}-\d+\]")
+        if rules[0][0] == "uuid":
+            # Treat a UUID as a protected replacement, not a source of new identity or extra hits.
+            uuid_first = True
+            sources.append(UUID.pattern)
+            rules = rules[1:]
+        marker_span = re.compile("|".join(sources))
+
     counts: Counter[str] = Counter()
     out: list[str] = []
     pos = 0
-    for m in MARKER_SPAN.finditer(text):
+    for m in marker_span.finditer(text):
         gap, gap_counts = apply_rules(text[pos : m.start()], rules)
-        out += [gap, m.group(0)]
+        marker = m.group(0)
+        if uuid_first and UUID.fullmatch(marker):
+            marker = "[REDACTED UUID]"
+            counts["uuid"] += 1
+        out += [gap, marker]
         counts.update(gap_counts)
         pos = m.end()
     tail, tail_counts = apply_rules(text[pos:], rules)
@@ -506,8 +535,8 @@ def neutralize_controls(text: str) -> tuple[str, int]:
     return shown, removed + escaped
 
 
-def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[str, Counter[str]]:
-    """Shield first, then the Python rules, then the shield email op, then the shield home op, then the term rules. Markers already in the text are swapped for sentinels so the shield never rewrites them."""
+def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_terms: bool = False) -> tuple[str, Counter[str]]:
+    """Run Core, Python, email, home and terms in order, restoring original markers whose sentinels survive Core."""
     text, control_hits = neutralize_controls(text)
     originals: list[str] = []
 
@@ -545,7 +574,7 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
         if kind != "home-path":
             raise ShieldError("the shield home op returned an unknown hit kind")
         counts["path"] += n
-    term_done, term_counts = apply_rules_outside_markers(homed, rules.post)
+    term_done, term_counts = apply_rules_outside_markers(homed, rules.post, nonce, file_terms=file_terms)
     counts.update(term_counts)
     out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], term_done)
     for kind, n in hits.items():
@@ -555,16 +584,19 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str) -> tuple[
     return out, counts
 
 
-def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], terms: tuple[list[str], list[str], list[str]], bun: str) -> int:
+def run_stdin(
+    args: argparse.Namespace,
+    mode: str,
+    groups: tuple[str, ...],
+    terms: tuple[list[str], list[str], list[str]],
+    bun: str,
+    *,
+    file_terms: bool = False,
+) -> int:
     """--stdin filter: the whole of stdin goes through the same rules a file gets. Write mode puts the redacted text on stdout and the
     report on stderr; --dry-run and --scan print only the report on stdout (never the input). The input is held in memory and sent to
     bun as one JSON line, so there is no size cap."""
-    # WHY the None check: with stdin closed (`<&-`, or a parent that started us without fd 0) Python sets
-    # sys.stdin to None, and `.buffer` raised an uncaught AttributeError with a traceback instead of a
-    # one-line error and exit 1 like every other input failure (UBS python.guards.deep_attr_chain).
-    if sys.stdin is None:
-        print("<stdin>: error: standard input is closed", file=sys.stderr)
-        return 1
+    # main checks both standard streams before reading input or terms.
     try:
         raw = sys.stdin.buffer.read()
     except OSError as e:
@@ -581,7 +613,7 @@ def run_stdin(args: argparse.Namespace, mode: str, groups: tuple[str, ...], term
     rules = build_rules(terms, groups)
     shield = Shield(bun)
     try:
-        new_text, counts = sanitize_text(text, rules, shield, secrets.token_hex(6))
+        new_text, counts = sanitize_text(text, rules, shield, secrets.token_hex(6), file_terms=file_terms)
     except ShieldError as e:
         # Fail closed: nothing has been written to stdout yet.
         print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
@@ -688,19 +720,51 @@ def main(argv: list[str] | None = None) -> int:
         if problem:
             ap.error(f"SANITIZE_REPORTS_EXTRA: {problem}")
 
+    # Reject incompatible modes before opening a private terms file.
+    if args.stdin and args.paths:
+        ap.error("--stdin reads standard input and takes no PATH")
+    if args.stdin and args.json and mode == "write":
+        ap.error("--json cannot be combined with --stdin in write mode: stdout carries the redacted text (use --dry-run or --scan)")
+    if args.stdin:
+        if sys.stdin is None:
+            print("<stdin>: error: standard input is closed", file=sys.stderr)
+            return 1
+        if sys.stdout is None:
+            print("<stdout>: error: standard output is closed", file=sys.stderr)
+            return 1
+
+    read_flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    file_terms = False
     extra_file_stat: os.stat_result | None = None
     if args.extra_file is not None:
-        # Read only the named file: stdin belongs to the report stream. Fixed errors
-        # keep the private filename and terms out of CLI diagnostics.
+        # Check the descriptor before reading; opening a FIFO must not block first.
+        # Fixed diagnostics keep the private filename and terms out of CLI output.
         try:
-            with args.extra_file.open(encoding="utf-8") as terms_stream:
-                extra_file_stat = os.fstat(terms_stream.fileno())
-                extra_text = terms_stream.read()
+            fd = os.open(args.extra_file, read_flags)
+            try:
+                extra_file_stat = os.fstat(fd)
+                if stat.S_ISDIR(extra_file_stat.st_mode):
+                    ap.error("--extra-file: cannot read the terms file")
+                if not stat.S_ISREG(extra_file_stat.st_mode):
+                    ap.error("--extra-file: expected a regular file")
+                if args.stdin:
+                    try:
+                        stdin_stat = os.fstat(sys.stdin.fileno())
+                    except (OSError, ValueError):
+                        ap.error("--extra-file: cannot verify report input separation")
+                    if stat.S_ISREG(stdin_stat.st_mode) and os.path.samestat(extra_file_stat, stdin_stat):
+                        ap.error("--extra-file: terms file overlaps report inputs")
+                with os.fdopen(fd, encoding="utf-8-sig", closefd=False) as terms_stream:
+                    extra_text = terms_stream.read()
+            finally:
+                os.close(fd)
         except OSError:
             ap.error("--extra-file: cannot read the terms file")
         except UnicodeError:
             ap.error("--extra-file: expected UTF-8 text")
         for line_number, raw in enumerate(extra_text.split("\n"), start=1):
+            if neutralize_controls(raw)[1]:
+                ap.error(f"--extra-file line {line_number}: control characters are not allowed")
             v = raw.strip()
             if not v:
                 continue
@@ -708,11 +772,8 @@ def main(argv: list[str] | None = None) -> int:
             if problem:
                 ap.error(f"--extra-file line {line_number}: {problem}")
             args.extra.append(v)
+            file_terms = True
 
-    if args.stdin and args.paths:
-        ap.error("--stdin reads standard input and takes no PATH")
-    if args.stdin and args.json and mode == "write":
-        ap.error("--json cannot be combined with --stdin in write mode: stdout carries the redacted text (use --dry-run or --scan)")
     targets: list[Path]
     if args.stdin:
         targets = []
@@ -754,13 +815,12 @@ def main(argv: list[str] | None = None) -> int:
 
     terms = identity_terms(args.extra, args.user, args.host)
     if args.stdin:
-        return run_stdin(args, mode, groups, terms, bun)
+        return run_stdin(args, mode, groups, terms, bun, file_terms=file_terms)
     rules = build_rules(terms, groups)
     changed = skipped = errors = total = 0
     file_records: list[dict[str, object]] = []
     shield = Shield(bun)
-    # WHY 6 bytes, and keep it so: the parked shield markers [REDACTED-<nonce>-N] are still in the text when the post rules run and
-    # sit outside MARKER_SPAN, so the nonce must never look like a UUID (12 hex digits with no dash cannot); tests/test_groups.py test_v runs the uuid group over one.
+    # Keep the parked Core nonce shorter than a UUID: the no-extra post path still scans these placeholders.
     nonce = secrets.token_hex(6)
 
     try:
@@ -773,7 +833,26 @@ def main(argv: list[str] | None = None) -> int:
                 if f.is_symlink() or not f.is_file():
                     skipped += 1
                     continue
-                raw = f.read_bytes()
+                if extra_file_stat is None:
+                    raw = f.read_bytes()
+                else:
+                    # Check the descriptor we read, not only the path seen by preflight.
+                    # This does not pin the destination of the later write_atomic call.
+                    fd = os.open(f, read_flags | getattr(os, "O_NOFOLLOW", 0))
+                    try:
+                        opened_stat = os.fstat(fd)
+                        if not stat.S_ISREG(opened_stat.st_mode):
+                            skipped += 1
+                            continue
+                        if os.path.samestat(extra_file_stat, opened_stat):
+                            # Unlike preflight, this can happen after some reports were processed.
+                            errors += 1
+                            print("<report>: error: --extra-file: terms file overlaps report inputs", file=sys.stderr)
+                            continue
+                        with os.fdopen(fd, "rb", closefd=False) as report_stream:
+                            raw = report_stream.read()
+                    finally:
+                        os.close(fd)
                 if b"\0" in raw[:NUL_PROBE]:
                     skipped += 1
                     continue
@@ -782,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
                 except UnicodeDecodeError:
                     skipped += 1
                     continue
-                new_text, counts = sanitize_text(text, rules, shield, nonce)
+                new_text, counts = sanitize_text(text, rules, shield, nonce, file_terms=file_terms)
                 if new_text == text:
                     continue
                 if mode == "write":
