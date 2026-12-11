@@ -18,9 +18,24 @@ The tests import `claude-code/testing`, a module only the claude binary provides
 
 The janitor's host-bound tests (`shield.test.ts`, `json-text.test.ts`) are not part of this repo; they are expected to run under the Claude host; not verified here.
 
+## Public API and compatibility
+
+Export names read from the source at the version in `package.json` (signatures: read them in the source files named here).
+
+Exports intended for consumers (no consumer has yet confirmed which of these it imports):
+- `core/patterns.ts`: `redact`, `redactText`, `redactJsonLine`, `redactDeep`, `redactBlocks`, `withhold`, `countOf`, `addHits`, `label`, `isSecretFile`.
+- `core/pipeline.ts`: `redactAll`, `isPass`, `PASS_ORDER`, `ALL_PASSES`, and the types `Pass` and `PassOptions`.
+- `core/home.ts`: `redactHome` and the type `HomeHits`.
+- `core/redact_bridge.ts`: a script run by bun, not a module. It reads one JSON request per stdin line and writes one JSON response per stdout line (a plain `{"t": text}` request redacts; the operations `home`, `both`, `jsonl` and `all` are in the comment at the top of the file). It exports nothing. From v0.2.1 a file for plain node is built from it with `bun build core/redact_bridge.ts --target=node --format=esm --outfile redact_bridge.mjs`, and the release carries that file as the asset `redact_bridge.mjs` with a `.sha256` file; the protocol is the same, and a test compares the two byte for byte on a set of requests.
+- `scan/scan.ts`: a command-line tool (scan a tree, optionally redact it). The scan files have no documented library API.
+
+Exported for tests or helpers, not a consumer contract: `TOKEN_ORDER`, `applyRule`, `propagates`, `mark`, `mapStrings`, `stringSpans`, `mapJsonLineStrings` and the other constants and helpers exported from `core/patterns.ts`. They can change in a release that names the change.
+
+Compatibility. This library is shared by several projects, and its owner requires that a change requested by one project must preserve compatibility and not break the others, checked with each consumer before release. The maintainer applies that as: no removal or rename of an export in the list above, no signature change, and no change to what an existing call hides or leaves visible, until each consumer has confirmed it can take the change. This reading is the maintainer's proposal and has not been approved by the owner. The `pattern.source` text of a rule is not a consumer contract, but a consumer test that pins it breaks when it changes, so release notes name such a change.
+
 ## Using it
 
-Consumers vendor the files or install the package at a pinned tag (for example `v0.1.0`); never track a branch. `scan/scan.ts` reads its version from `.claude-plugin/plugin.json` of the repo root, which this repo does not have, so the caller sets `SHIELD_SCAN_VERSION`.
+Proposed, pending the owner's confirmation: consumers use a released version of this library instead of keeping their own diverging copy. Pin an exact tag (for example `v0.1.4`), never a branch. Release `v0.1.4` has an archive of the sources with a `.sha256` file, built by `bun pm pack` from the `files` list in `package.json`. A Claude Code mod can import only files inside its own plugin folder, so such a consumer would keep a pinned, checksum-verified copy of the release in its tree; `tools/vendor_into.py` writes that copy and its `UPSTREAM.json` pin (below). `scan/scan.ts` reads its version from `.claude-plugin/plugin.json` of the repo root, which this repo does not have, so the caller sets `SHIELD_SCAN_VERSION`.
 
 ## Vendoring into a consumer
 
@@ -28,9 +43,10 @@ Consumers vendor the files or install the package at a pinned tag (for example `
 tools/vendor_into.py --into <consumer-root> --dir <subpath> --ref <tag|sha>
 ```
 
-All three options are required. The script copies the files of that tag or commit of this repo into `<consumer-root>/<subpath>` and writes `<subpath>/UPSTREAM.json`: the source, the tag (only when the ref is a tag), the full commit sha and the sha256 of every file. Consumers ship only a read-only check of that pin; the writer stays here because CPV rule RC-164 forbids a plugin script that writes fetched code into its own tree.
+The options `--into`, `--dir` and `--ref` are required. The script copies the files of that tag or commit of this repo into `<consumer-root>/<subpath>` and writes `<subpath>/UPSTREAM.json`: the source, the tag (only when the ref is a tag), the full commit sha and the sha256 of every file. Consumers ship only a read-only check of that pin; the writer stays here because CPV rule RC-164 forbids a plugin script that writes fetched code into its own tree.
 
 - Everything under `tools/` is skipped, so the writer is never vendored and is not in the pin. Any other entry that is not a regular file (mode 100644) stops the run before anything is written.
+- `--only <file-or-folder>` (optional, repeatable) vendors only the named files; a folder entry matches whole path segments (`core/rules` selects `core/rules/ai.ts`, not `core/rules-old/x.ts`). The pin lists only the files copied. An entry that selects no file stops the run before anything is written. Without `--only` every tracked file except `tools/` is vendored, as before.
 - Deletion follows the previous `UPSTREAM.json` only: a file it lists that the new ref lacks is deleted, then its parent folders if they are now empty. With no previous pin nothing is deleted, and files that no pin lists (the consumer's own) are never touched.
 - The run refuses when `--into` is not a git work tree, when `--dir` is absolute or is not strictly inside `--into`, and when `git status --porcelain` shows anything under the target, because git could not restore uncommitted changes there.
 
