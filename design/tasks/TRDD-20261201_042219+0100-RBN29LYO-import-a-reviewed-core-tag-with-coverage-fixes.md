@@ -4,7 +4,7 @@ title: Import a reviewed Core tag with coverage fixes
 column: blocked
 status: tasked
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-01T06:53:43+0100
+updated: 2026-12-11T17:23:02+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -35,3 +35,4 @@ Validator check (2026-12-01T06:53:43+0100): error-level validation still reports
 
 - 2026-12-01T04:22:19+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-01T05:45:12+0100 — column → blocked. No reviewed Core tag covers the agreed cases; v0.1.2 remains the newest verified tag. Upstream issues #7, #8, and #9 remain open.
+- 2026-12-11T17:23:01+0100 — OWNER ORDER (verbatim): "use the most up to date secrets-shield-core and publish". Target is core tag v0.2.1. Vendored and staged, not committed: UBS refuses 20 criticals in vendor/secrets-shield-core/core/tests/patterns.test.ts; waiting for the owner.
