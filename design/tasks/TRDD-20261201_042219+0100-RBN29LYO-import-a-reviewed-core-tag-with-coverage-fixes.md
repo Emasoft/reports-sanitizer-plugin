@@ -4,7 +4,7 @@ title: Import a reviewed Core tag with coverage fixes
 column: blocked
 status: tasked
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-11T17:23:02+0100
+updated: 2026-12-11T17:29:46+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -16,7 +16,7 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:19+0100
 unblock-when: [decision:reviewed-core-tag]
-blocked-by: [gh:Emasoft/secrets-shield-core#7, gh:Emasoft/secrets-shield-core#8, gh:Emasoft/secrets-shield-core#9]
+blocked-by: [decision:owner-ubs-exception]
 blocker-probe: gh issue view 7 --repo Emasoft/secrets-shield-core --json state --jq .state
 blocker-holds-if: not-match:^CLOSED$
 pre-block-column: backburner
@@ -26,7 +26,7 @@ pre-block-column: backburner
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-01
 
-Blocked: Core v0.1.2 remains the newest verified tag. Issues #7, #8 and #9 remain open. The probe checks one necessary condition; issue closure does not certify a tag. NEXT ACTION: verify a reviewed released tag against the agreed cases, then import it with the approved upstream tool and check hashes and both consumers.
+2026-12-11 (supersedes the rest of this block): the owner ordered the newest core release, so the target is tag v0.2.1 and core issues no longer block. It is vendored and staged; the commit waits for the owner on the UBS findings. Older note: The probe checks one necessary condition; issue closure does not certify a tag. NEXT ACTION: verify a reviewed released tag against the agreed cases, then import it with the approved upstream tool and check hashes and both consumers.
 
 Core #7/#8 still open, v0.1.2 latest verified tag; upstream header correction needed. Wait for suitable tag; never edit vendor manually; verify hashes and both consumers.
 Validator check (2026-12-01T06:53:43+0100): error-level validation still reports BLOCKER-RELEASED for the external-only Core dependency (3-pillars-tasks-management issue #3). This does not resolve the upstream prerequisites.
@@ -35,4 +35,4 @@ Validator check (2026-12-01T06:53:43+0100): error-level validation still reports
 
 - 2026-12-01T04:22:19+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-01T05:45:12+0100 — column → blocked. No reviewed Core tag covers the agreed cases; v0.1.2 remains the newest verified tag. Upstream issues #7, #8, and #9 remain open.
-- 2026-12-11T17:23:01+0100 — OWNER ORDER (verbatim): "use the most up to date secrets-shield-core and publish". Target is core tag v0.2.1. Vendored and staged, not committed: UBS refuses 20 criticals in vendor/secrets-shield-core/core/tests/patterns.test.ts; waiting for the owner.
+- 2026-12-11T17:23:01+0100 — OWNER ORDER (verbatim): "use the most up to date secrets-shield-core and publish". Target is core tag v0.2.1. Vendored and staged, not committed: UBS refuses 20 critical findings in vendor/secrets-shield-core/core/tests/patterns.test.ts; waiting for the owner.
