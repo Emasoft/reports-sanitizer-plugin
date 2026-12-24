@@ -553,12 +553,16 @@
     "fixtureuser",
     "fixturehost",
     "TRUNCATEDBODY",
-    "SECONDBODY"
+    "SECONDBODY",
+    "extr"
   ],
   "overrides": [
     {
       "filename": ["tests/**", ".cspell.json"],
-      "words": ["synthhostzz", "synthuserzz", "xbravo"]
+      "words": [
+        "synthhostzz", "synthuserzz", "xbravo", "abcdefabcdef", "alphaterm", "bravoterm", "extrakestrelterm", "hiddenterm", "inertterm",
+        "janeroe", "kestrelterm", "nhunterx", "ploverterm", "qalice", "qqother", "Qsmith", "secretproj", "trel", "validterm"
+      ]
     },
     {
       "filename": [".claude/project/memory/**", ".cspell.json"],

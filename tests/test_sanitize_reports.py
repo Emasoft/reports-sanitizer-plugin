@@ -498,6 +498,176 @@ def test_extra_file_rounds_exhaustive_fixpoint(monkeypatch: pytest.MonkeyPatch) 
     print(f"exhaustive max rounds: {max_rounds}")
     assert max_rounds < sr.MAX_TERM_ROUNDS
 
+IDENTITY = ("--user", SYNTH_USER, "--host", HOST)
+
+
+def test_repeated_extra_file_loads_every_file(tmp_path: Path) -> None:
+    """Each --extra-file is loaded, not only the last one."""
+    first, second = tmp_path / "first.txt", tmp_path / "second.txt"
+    first.write_text("alphaterm\n", encoding="utf-8")
+    second.write_text("bravoterm\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    report.write_text("alphaterm bravoterm\n", encoding="utf-8")
+    result = run("--extra-file", str(first), "--extra-file", str(second), *IDENTITY, str(report))
+    assert result.returncode == 0, result.stderr
+    assert report.read_text(encoding="utf-8") == "[REDACTED] [REDACTED]\n"
+
+
+@pytest.mark.parametrize("bad_first", [True, False], ids=["bad-first", "bad-last"])
+@pytest.mark.parametrize(
+    ("case", "expected_error"),
+    [
+        ("missing", "cannot read the terms file"),
+        ("nonregular", "expected a regular file"),
+        ("invalid_utf8", "expected UTF-8 text"),
+        ("short", "line 1: a name must have at least 3 characters"),
+        ("control", "line 1: control characters are not allowed"),
+        ("empty", "the terms file holds no term"),
+        ("overlap", "terms file overlaps report inputs"),
+    ],
+)
+def test_repeated_extra_file_checks_every_file(tmp_path: Path, bad_first: bool, case: str, expected_error: str) -> None:
+    """Every file gets every check, wherever it stands on the command line; no report is processed and no path or term is printed."""
+    good, bad, report = tmp_path / "good.txt", tmp_path / "bad.txt", tmp_path / "report.txt"
+    good.write_text("inertterm\n", encoding="utf-8")
+    report.write_text("inertterm\n", encoding="utf-8")
+    content = {"invalid_utf8": b"validterm\n\xff", "short": b"~!\n", "control": b"hiddenterm\x07\n", "empty": b""}
+    if case in content:
+        bad.write_bytes(content[case])
+    elif case == "nonregular":
+        bad = Path(os.devnull)
+    elif case == "overlap":
+        bad = report
+    order = (bad, good) if bad_first else (good, bad)
+    result = run("--extra-file", str(order[0]), "--extra-file", str(order[1]), *IDENTITY, str(report))
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert expected_error in result.stderr
+    for sensitive in ("inertterm", "validterm", "~!", "hiddenterm", str(tmp_path), str(bad)):
+        assert sensitive not in result.stderr
+    assert report.read_text(encoding="utf-8") == "inertterm\n"
+
+
+@pytest.mark.parametrize("content", [b"", b"\n \r\n\t\n", b"\xef\xbb\xbf\n"], ids=["empty", "blank-lines", "bom-only"])
+def test_extra_file_without_a_term_is_bad_usage(tmp_path: Path, content: bytes) -> None:
+    """A terms file with no term would redact nothing and exit 0, so it is bad usage; the message does not name the file."""
+    terms = tmp_path / "terms.txt"
+    terms.write_bytes(content)
+    report = tmp_path / "report.txt"
+    report.write_text(f"{SYNTH_USER}\n", encoding="utf-8")
+    result = run("--extra-file", str(terms), *IDENTITY, str(report))
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[-1] == "sanitize-reports: error: --extra-file: the terms file holds no term"
+    assert str(terms) not in result.stderr
+    assert report.read_text(encoding="utf-8") == f"{SYNTH_USER}\n"
+
+
+
+
+def term_args(tmp_path: Path, source_kind: str, *terms: str) -> tuple[tuple[str, ...], dict[str, str] | None]:
+    """The arguments and environment that give these extra terms from one source."""
+    if source_kind == "argument":
+        return tuple(f"--extra={t}" for t in terms), None
+    if source_kind == "environment":
+        return (), {"SANITIZE_REPORTS_EXTRA": ",".join(terms)}
+    terms_file = tmp_path / "terms.txt"
+    terms_file.write_text("\n".join(terms) + "\n", encoding="utf-8")
+    return ("--extra-file", str(terms_file)), None
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "file"])
+def test_an_unreadable_path_name_is_no_traceback(tmp_path: Path, source_kind: str) -> None:
+    """A PATH too long for the file system raises OSError; the message gives its number and never its text."""
+    args, env = term_args(tmp_path, source_kind, "kestrel")
+    res = run(*args, *IDENTITY, "plover" * 100, env=env, cwd=tmp_path)
+    assert res.returncode == 2
+    assert res.stderr.splitlines()[-1].endswith("file or directory: PATH number 1")
+    assert "plover" not in res.stderr
+
+
+@pytest.mark.parametrize(
+    ("identity", "source_kind", "terms", "text", "expected"),
+    [
+        (("qalice", HOST), "file", ("/proj",), "-Users-qalice/proj", "-Users-USER[REDACTED]"),
+        ((SYNTH_USER, HOST), "file", ("-Code/secretproj",), "~/.claude/projects/-Users-qalice-Code/secretproj/a", "~/.claude/projects/-Users-USER[REDACTED]/a"),
+        ((SYNTH_USER, HOST), "argument", (".cache/",), "/x/.cache/-home-qalice", "/x/[REDACTED]-home-USER"),
+        ((SYNTH_USER, HOST), "file", ("\\proj",), "C:\\Users\\Qalice Qsmith\\proj\\a.txt", "%USERPROFILE%[REDACTED]\\a.txt"),
+        ((SYNTH_USER, HOST), "file", ("/proj",), "C:/Users/Qalice Qsmith/proj/a.txt", "%USERPROFILE%[REDACTED]/a.txt"),
+        ((SYNTH_USER, HOST), "argument", ("\\proj",), "C:\\Users\\Qalice Q.\\proj\\a.txt", "%USERPROFILE%[REDACTED]\\a.txt"),
+        (("john", HOST), "argument", ("John Smith", "Smith Jones"), "by John Smith Jones today", "by USER [REDACTED] today"),
+        (("john", HOST), "environment", ("John Smith", "Smith Jones"), "by John Smith Jones today", "by USER [REDACTED] today"),
+        ((SYNTH_USER, "john"), "argument", ("John Smith", "Smith Jones"), "by John Smith Jones today", "by HOST [REDACTED] today"),
+        ((SYNTH_USER, "john"), "environment", ("John Smith", "Smith Jones"), "by John Smith Jones today", "by HOST [REDACTED] today"),
+    ],
+)
+def test_a_term_never_stops_an_earlier_rule(
+    tmp_path: Path, identity: tuple[str, str], source_kind: str, terms: tuple[str, ...], text: str, expected: str
+) -> None:
+    """The home and identity rules see the text before any extra term does: a term that cuts a home path or a name must not leave the rest of it visible."""
+    args, env = term_args(tmp_path, source_kind, *terms)
+    out = sanitize(tmp_path, text + "\n", *args, "--user", identity[0], "--host", identity[1], env=env)
+    assert out == expected + "\n"
+    assert sanitize(tmp_path, out, *args, "--user", identity[0], "--host", identity[1], env=env) == out
+
+
+def test_path_like_term_inside_a_secret_does_not_split_the_secret(tmp_path: Path) -> None:
+    """The secret rules run first: a term found inside a credential value must not leave the rest of that value visible."""
+    value = "kes/trel" + "Zq81" + "xW"
+    out = sanitize(tmp_path, f"password=\"{value}\"\n", "--extra", "kes/trel", *IDENTITY)
+    assert "Zq81" not in out
+    out = sanitize(tmp_path, f"password=\"a-kes/trel-{value}\"\n", "--extra", "kes/trel", *IDENTITY)
+    assert out == "password=\"[REDACTED]\"\n"
+
+
+@pytest.mark.parametrize("source_kind", ["none", "argument", "environment", "file"])
+def test_a_missing_path_is_named_by_its_position_when_terms_are_given(tmp_path: Path, source_kind: str) -> None:
+    """A mistyped command can put a private term in the place of a PATH, so with extra terms the message gives its number, not its text."""
+    good = tmp_path / "good.md"
+    good.write_text("kestrel\n", encoding="utf-8")
+    args, env = ((), None) if source_kind == "none" else term_args(tmp_path, source_kind, "kestrel")
+    res = run(*args, *IDENTITY, str(good), "ploverterm", env=env, cwd=tmp_path)
+    assert res.returncode == 2
+    shown = "ploverterm" if source_kind == "none" else "PATH number 2"
+    assert res.stderr.splitlines()[-1] == f"sanitize-reports: error: no such file or directory: {shown}"
+    assert good.read_text(encoding="utf-8") == "kestrel\n"
+
+
+def test_a_missing_default_folder_is_not_named_when_terms_are_given(tmp_path: Path) -> None:
+    """With no PATH there is no position to give: the message names the default folder in general words."""
+    git = shutil.which("git")
+    assert git is not None
+    subprocess.run([git, "init", "-q", str(tmp_path)], check=True, timeout=SUBPROCESS_TIMEOUT_S)
+    res = run("--extra", "kestrel", *IDENTITY, cwd=tmp_path)
+    assert res.returncode == 2
+    assert res.stderr.splitlines()[-1] == "sanitize-reports: error: no such file or directory: the reports folder of this git repository"
+
+
+def test_extra_file_counts_a_location_rewritten_in_two_rounds_once(tmp_path: Path) -> None:
+    """USER written in round 1 becomes part of a host match in round 2: that is one location, so one identity; HOST in the source text is not counted."""
+    terms = tmp_path / "terms.txt"
+    terms.write_text("bravo\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    report.write_text("HOST host-admin-box HOST bravo\n", encoding="utf-8")
+    result = run("--json", "--extra-file", str(terms), "--user", "host-admin", "--host", "user-box", str(report))
+    assert result.returncode == 0, result.stderr
+    assert report.read_text(encoding="utf-8") == "HOST HOST HOST [REDACTED]\n"
+    record = json.loads(result.stdout)["files"][0]
+    assert record["kinds"] == {"extra": 1, "identity": 1}
+    assert record["replacements"] == 2
+
+
+def test_extra_file_location_that_ends_as_an_extra_term_is_counted_as_extra(tmp_path: Path) -> None:
+    """A label absorbed by a later extra match is the same location: it counts once, under the kind of the final label."""
+    terms = tmp_path / "terms.txt"
+    terms.write_text("user-plan\n", encoding="utf-8")
+    report = tmp_path / "report.txt"
+    report.write_text("see kestrel-plan\n", encoding="utf-8")
+    result = run("--json", "--extra-file", str(terms), "--user", "kestrel", "--host", HOST, str(report))
+    assert result.returncode == 0, result.stderr
+    assert report.read_text(encoding="utf-8") == "see [REDACTED]\n"
+    assert json.loads(result.stdout)["files"][0]["kinds"] == {"extra": 1}
+
 
 def test_idempotent(tmp_path: Path) -> None:
     """A second run changes nothing."""

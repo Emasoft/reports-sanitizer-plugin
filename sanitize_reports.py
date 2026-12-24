@@ -31,7 +31,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 # WHY a timeout on the git call: a git that hangs (an index lock, a stalled network filesystem) must stop the run with an
 # error, never wait forever. main turns the TimeoutExpired into its usual one-line error.
@@ -236,6 +236,8 @@ def term_regex(terms: list[str], *, edge_aware: bool = False) -> re.Pattern[str]
 
 
 Rule = tuple[str, re.Pattern[str], Repl]
+# (start, end, name) of a match or of a replacement in one text.
+Hit = tuple[int, int, str]
 
 
 class Rules(NamedTuple):
@@ -353,74 +355,90 @@ class TermRoundsError(Exception):
     """The identity and extra terms did not reach a fixpoint within MAX_TERM_ROUNDS rounds; the input is reported as an error and not written."""
 
 
+def label_sources(nonce: str | None) -> list[str]:
+    """The regex sources of the spans no term may enter: secret-shield markers, PROTECT labels and, with a nonce, the parked Core marks."""
+    sources = [SHIELD_MARKER_SOURCE, PROTECT.pattern]
+    if nonce is not None:
+        sources.append(rf"\[REDACTED-{re.escape(nonce)}-\d+\]")
+    return sources
+
+
+def merge_hits(hits: list[Hit]) -> list[tuple[int, int, set[str]]]:
+    """Unite overlapping (not merely adjacent) hits into (start, end, the names of the hits in it), left to right."""
+    merged: list[tuple[int, int, set[str]]] = []
+    for start, end, name in sorted(hits):
+        if merged and start < merged[-1][1]:
+            first, last, names = merged[-1]
+            merged[-1] = (first, max(last, end), names | {name})
+        else:
+            merged.append((start, end, {name}))
+    return merged
+
+
+def term_hits(text: str, rules: list[Rule]) -> list[Hit]:
+    """Every match of these rules on the SAME text, named by its label for an identity (USER, HOST) and by its kind otherwise."""
+    return [(m.start(), m.end(), str(repl) if kind == "identity" else kind) for kind, rx, repl in rules for m in rx.finditer(text)]
+
+
 def apply_term_rounds(text: str, rules: list[Rule], marker_span: re.Pattern[str], uuid_first: bool) -> tuple[str, Counter[str], int]:
     """Terms-file post rules: rounds until a round changes nothing. Returns the text, the counts and the number of changing rounds."""
-    counts: Counter[str] = Counter()
+    # WHY positions and not a count per round: a USER label is a word, so a later round can match it again as a part of a longer term; that is still one
+    # location. The label text cannot tell (a report may hold the word HOST), so written holds where each earlier replacement stands in the current text.
+    written: list[Hit] = []
 
-    def gap_round(gap: str) -> str:
+    def gap_edits(start_at: int, end_at: int) -> list[tuple[int, int, str, str]]:
         # Find the user, host and extra matches on the SAME gap text before applying any of them: applying one rule first could cut or
         # create a match of the next, which is what made two runs differ. Overlapping matches (not merely adjacent ones) form one
         # component: any extra hit makes it one [REDACTED], otherwise USER wins over HOST.
+        gap = text[start_at:end_at]
         found: list[tuple[int, int, str, str]] = []
-        for kind, rx, label in rules:
-            found += [(m.start(), m.end(), kind, str(label)) for m in rx.finditer(gap)]
-        if not found:
-            return gap
-        found.sort()
-        pieces: list[str] = []
-        pos = 0
-        i = 0
-        while i < len(found):
-            start, end, _, _ = found[i]
-            members = [found[i]]
-            i += 1
-            while i < len(found) and found[i][0] < end:
-                end = max(end, found[i][1])
-                members.append(found[i])
-                i += 1
-            if any(k == "extra" for _, _, k, _ in members):
-                kind, label = "extra", "[REDACTED]"
-            else:
-                kind, label = "identity", "USER" if any(lb == "USER" for _, _, _, lb in members) else "HOST"
+        for start, end, names in merge_hits(term_hits(gap, rules)):
+            kind, label = ("extra", "[REDACTED]") if "extra" in names else ("identity", "USER" if "USER" in names else "HOST")
             if label != gap[start:end]:
-                counts[kind] += 1
-            pieces += [gap[pos:start], label]
-            pos = end
-        pieces.append(gap[pos:])
-        return "".join(pieces)
+                found.append((start_at + start, start_at + end, kind, label))
+        return found
 
     for rounds in range(MAX_TERM_ROUNDS + 1):
-        out: list[str] = []
+        edits: list[tuple[int, int, str, str]] = []
         pos = 0
         for m in marker_span.finditer(text):
-            marker = m.group(0)
-            if uuid_first and UUID.fullmatch(marker):
-                marker = "[REDACTED UUID]"
-                counts["uuid"] += 1
-            out += [gap_round(text[pos : m.start()]), marker]
+            edits += gap_edits(pos, m.start())
+            if uuid_first and UUID.fullmatch(m.group(0)):
+                edits.append((m.start(), m.end(), "uuid", "[REDACTED UUID]"))
             pos = m.end()
-        out.append(gap_round(text[pos:]))
-        new_text = "".join(out)
-        if new_text == text:
-            return text, counts, rounds
-        text = new_text
+        edits += gap_edits(pos, len(text))
+        if not edits:
+            return text, Counter(kind for _, _, kind in written), rounds
+        out: list[str] = []
+        moved: list[Hit] = []
+        pos = size = i = 0
+        # The last, empty edit at the end of the text carries the rest of the text and of the earlier replacements.
+        for start, end, kind, label in [*edits, (len(text), len(text), "", "")]:
+            while i < len(written) and written[i][0] < end:
+                # An earlier replacement inside this edit is the same location: it is dropped here and counted as this edit.
+                if written[i][1] <= start:
+                    moved.append((written[i][0] - pos + size, written[i][1] - pos + size, written[i][2]))
+                i += 1
+            out += [text[pos:start], label]
+            size += start - pos + len(label)
+            if label:
+                moved.append((size - len(label), size, kind))
+            pos = end
+        text, written = "".join(out), moved
     raise TermRoundsError(f"identity and extra terms did not settle within {MAX_TERM_ROUNDS} rounds")
 
 
 def apply_rules_outside_markers(
     text: str, rules: list[Rule], nonce: str | None = None, *, file_terms: bool = False
 ) -> tuple[str, Counter[str]]:
-    # Keep the legacy argv/env path, including an empty terms file. For file terms,
+    # Keep the legacy argv/env path. For file terms,
     # also protect the PROTECT labels and parked Core marks from literal matching.
     marker_span = MARKER_SPAN
-    uuid_first = False
-    if file_terms and rules and rules[-1][0] == "extra":
-        sources = [SHIELD_MARKER_SOURCE, PROTECT.pattern]
-        if nonce is not None:
-            sources.append(rf"\[REDACTED-{re.escape(nonce)}-\d+\]")
-        if rules[0][0] == "uuid":
+    if file_terms and rules:
+        sources = label_sources(nonce)
+        uuid_first = rules[0][0] == "uuid"
+        if uuid_first:
             # Treat a UUID as a protected replacement, not a source of new identity or extra hits.
-            uuid_first = True
             sources.append(UUID.pattern)
             rules = rules[1:]
         marker_span = re.compile("|".join(sources))
@@ -433,11 +451,7 @@ def apply_rules_outside_markers(
     pos = 0
     for m in marker_span.finditer(text):
         gap, gap_counts = apply_rules(text[pos : m.start()], rules)
-        marker = m.group(0)
-        if uuid_first and UUID.fullmatch(marker):
-            marker = "[REDACTED UUID]"
-            counts["uuid"] += 1
-        out += [gap, marker]
+        out += [gap, m.group(0)]
         counts.update(gap_counts)
         pos = m.end()
     tail, tail_counts = apply_rules(text[pos:], rules)
@@ -740,8 +754,35 @@ def run_stdin(
     return 3 if mode == "scan" and changed else 0
 
 
+class PrivateArgumentParser(argparse.ArgumentParser):
+    """argparse quotes the rejected argument in its messages, and that argument can be a private term (a mistyped --extra, a stray word):
+    these errors name the option only, never a value."""
+
+    def parse_private(self, argv: list[str] | None) -> argparse.Namespace:
+        """parse_args, with the unrecognized arguments reported by option name (the part before =) or by number."""
+        args, rest = self.parse_known_args(argv)
+        if rest:
+            names = [a.partition("=")[0] for a in rest]
+            # A name that begins like an option that takes a value may have the value glued to it (--extraTERM).
+            shown = [n for n in names if re.fullmatch(r"--[A-Za-z][A-Za-z0-9-]*", n) and not n.startswith(("--e", "--user", "--host", "--group"))]
+            if len(shown) < len(rest):
+                shown.append(f"{len(rest) - len(shown)} not shown")
+            self.error("unrecognized arguments: " + ", ".join(shown))
+        return args
+
+    def error(self, message: str) -> NoReturn:
+        # The last " could match " and " (choose from " are the ones argparse wrote; an earlier one can be a part of the value.
+        if m := re.match(r"ambiguous option: --?[A-Za-z-]*", message):
+            message = f"{m.group(0)} could match " + message.rpartition(" could match ")[2]
+        elif m := re.match(r"(argument [^:]+: )invalid choice", message):
+            message = f"{m.group(1)}invalid choice (choose from " + message.rpartition(" (choose from ")[2]
+        elif m := re.match(r"(argument [^:]+: )ignored explicit argument", message):
+            message = f"{m.group(1)}takes no value"
+        super().error(message)
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="sanitize-reports", description="Redact paths, secrets, emails and identity terms in text files, in place.")
+    ap = PrivateArgumentParser(prog="sanitize-reports", description="Redact paths, secrets, emails and identity terms in text files, in place.")
     mode_group = ap.add_mutually_exclusive_group()
     mode_group.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
     mode_group.add_argument("--scan", action="store_true", help="write nothing; exit 3 when any file would change (a finding)")
@@ -753,11 +794,15 @@ def main(argv: list[str] | None = None) -> int:
         "nothing but the report goes to stdout; takes no PATH; the whole input is held in memory, there is no size cap",
     )
     ap.add_argument("--extra", action="append", default=[], metavar="TERM", help="additional term to redact (repeatable)")
+    # WHY hidden exact aliases: --extra-file made these abbreviations of --extra ambiguous, so commands that worked before it stopped with an error.
+    ap.add_argument("--e", "--ex", "--ext", "--extr", dest="extra", action="append", metavar="TERM", help=argparse.SUPPRESS)
     ap.add_argument(
         "--extra-file",
+        action="append",
+        default=[],
         type=Path,
         metavar="FILE",
-        help="load additional literal terms from a UTF-8 file (one per line); use a private file outside report inputs",
+        help="load additional literal terms from a UTF-8 file (one per line, at least one), repeatable; use a private file outside report inputs",
     )
     ap.add_argument(
         "--user",
@@ -784,7 +829,7 @@ def main(argv: list[str] | None = None) -> int:
         "with no card word before it, or a non-standard grouping, stays visible (KNOWN-MISSES.md of Emasoft/secrets-shield-core lists the misses); --group pii is retired and exits 2",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
-    args = ap.parse_args(argv)
+    args = ap.parse_private(argv)
     mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
     groups = tuple(g for g in GROUPS if g in args.group)
 
@@ -823,44 +868,54 @@ def main(argv: list[str] | None = None) -> int:
 
     read_flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     file_terms = False
-    extra_file_stat: os.stat_result | None = None
-    if args.extra_file is not None:
+    extra_file_stats: list[os.stat_result] = []
+    # WHY a loop (one check set per file): with a single value the last --extra-file silently replaced the earlier ones, so their terms stayed visible and
+    # the run exited 0. Every file is read and checked here, before the first report is touched.
+    for file_number, extra_file in enumerate(args.extra_file, start=1):
+        # The position on the command line tells several files apart; the path is private and is never printed.
+        where = "--extra-file" if len(args.extra_file) == 1 else f"--extra-file number {file_number}"
         # Check the descriptor before reading; opening a FIFO must not block first.
         # Fixed diagnostics keep the private filename and terms out of CLI output.
         try:
-            fd = os.open(args.extra_file, read_flags)
+            fd = os.open(extra_file, read_flags)
             try:
                 extra_file_stat = os.fstat(fd)
                 if stat.S_ISDIR(extra_file_stat.st_mode):
-                    ap.error("--extra-file: cannot read the terms file")
+                    ap.error(f"{where}: cannot read the terms file")
                 if not stat.S_ISREG(extra_file_stat.st_mode):
-                    ap.error("--extra-file: expected a regular file")
+                    ap.error(f"{where}: expected a regular file")
                 if args.stdin:
                     try:
                         stdin_stat = os.fstat(sys.stdin.fileno())
                     except (OSError, ValueError):
-                        ap.error("--extra-file: cannot verify report input separation")
+                        ap.error(f"{where}: cannot verify report input separation")
                     if stat.S_ISREG(stdin_stat.st_mode) and os.path.samestat(extra_file_stat, stdin_stat):
-                        ap.error("--extra-file: terms file overlaps report inputs")
+                        ap.error(f"{where}: terms file overlaps report inputs")
                 with os.fdopen(fd, encoding="utf-8-sig", closefd=False) as terms_stream:
                     extra_text = terms_stream.read()
             finally:
                 os.close(fd)
         except OSError:
-            ap.error("--extra-file: cannot read the terms file")
+            ap.error(f"{where}: cannot read the terms file")
         except UnicodeError:
-            ap.error("--extra-file: expected UTF-8 text")
+            ap.error(f"{where}: expected UTF-8 text")
+        extra_file_stats.append(extra_file_stat)
+        has_term = False
         for line_number, raw in enumerate(extra_text.split("\n"), start=1):
             if neutralize_controls(raw)[1]:
-                ap.error(f"--extra-file line {line_number}: control characters are not allowed")
+                ap.error(f"{where} line {line_number}: control characters are not allowed")
             v = raw.strip()
             if not v:
                 continue
             problem = term_problem(v)
             if problem:
-                ap.error(f"--extra-file line {line_number}: {problem}")
+                ap.error(f"{where} line {line_number}: {problem}")
             args.extra.append(v)
-            file_terms = True
+            has_term = True
+        # WHY an error (fail fast, as for a term the tool would drop): a file with no term, such as one that was never filled in, would hide nothing and exit 0.
+        if not has_term:
+            ap.error(f"{where}: the terms file holds no term")
+        file_terms = True
 
     targets: list[Path]
     if args.stdin:
@@ -876,12 +931,22 @@ def main(argv: list[str] | None = None) -> int:
         if top is None:
             ap.error("no PATH given and the current directory is not inside a git repository")
         targets = [Path(top) / "reports"]
-    for t in targets:
-        if not (t.exists() or t.is_symlink()):
-            ap.error(f"no such file or directory: {t}")
+    # WHY a position and not the text once extra terms were given: a mistyped command can put a private term in the place of a PATH.
+    has_terms = bool(args.extra) or any(entry.strip() for entry in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(","))
+    for number, t in enumerate(targets, start=1):
+        # WHY the except: a name that is too long or a folder that cannot be searched raises here, and the traceback would print the PATH, which can be a term.
+        try:
+            problem = None if t.exists() or t.is_symlink() else "no such file or directory"
+        except OSError:
+            problem = "cannot read the file or directory"
+        if problem:
+            shown = str(t)
+            if has_terms:
+                shown = f"PATH number {number}" if args.paths else "the reports folder of this git repository"
+            ap.error(f"{problem}: {shown}")
 
     preflight_files = None
-    if extra_file_stat is not None and not args.stdin:
+    if extra_file_stats and not args.stdin:
         preflight_files = collect(targets)
         # Check every candidate before processing the first; inode comparison catches hardlinks.
         for candidate in preflight_files[0]:
@@ -889,7 +954,7 @@ def main(argv: list[str] | None = None) -> int:
                 candidate_stat = candidate.stat(follow_symlinks=False)
             except OSError:
                 ap.error("--extra-file: cannot verify report input separation")
-            if os.path.samestat(extra_file_stat, candidate_stat):
+            if any(os.path.samestat(terms_stat, candidate_stat) for terms_stat in extra_file_stats):
                 ap.error("--extra-file: terms file overlaps report inputs")
 
     bun = shutil.which("bun")
@@ -921,7 +986,7 @@ def main(argv: list[str] | None = None) -> int:
                 if f.is_symlink() or not f.is_file():
                     skipped += 1
                     continue
-                if extra_file_stat is None:
+                if not extra_file_stats:
                     raw = f.read_bytes()
                 else:
                     # Check the descriptor we read, not only the path seen by preflight.
@@ -932,7 +997,7 @@ def main(argv: list[str] | None = None) -> int:
                         if not stat.S_ISREG(opened_stat.st_mode):
                             skipped += 1
                             continue
-                        if os.path.samestat(extra_file_stat, opened_stat):
+                        if any(os.path.samestat(terms_stat, opened_stat) for terms_stat in extra_file_stats):
                             # Unlike preflight, this can happen after some reports were processed.
                             errors += 1
                             print("<report>: error: --extra-file: terms file overlaps report inputs", file=sys.stderr)

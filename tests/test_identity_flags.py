@@ -145,3 +145,46 @@ def test_padded_valid_names_run_with_the_stripped_values() -> None:
     )
     assert res.returncode == 0, res.stderr
     assert res.stdout == b"USER at HOST"
+
+def run_stdin(*args: str) -> subprocess.CompletedProcess[bytes]:
+    env = dict(os.environ)
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    env.pop("SANITIZE_REPORTS_EXTRA", None)
+    return subprocess.run([sys.executable, str(SCRIPT), "--user", "synthuser", "--host", "synthhost", *args], input=b"a kestrelterm here", capture_output=True, env=env, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+
+
+@pytest.mark.parametrize("option", ["--e", "--ex", "--ext", "--extr", "--extra"])
+def test_abbreviations_of_extra_still_work(option: str) -> None:
+    """--extra-file must not make the abbreviations of --extra ambiguous: they were accepted before it existed."""
+    for args in ((option, "kestrelterm"), (f"{option}=kestrelterm",)):
+        res = run_stdin("--stdin", *args)
+        assert res.returncode == 0, res.stderr
+        assert res.stdout == b"a [REDACTED] here"
+    usage = run_stdin("--help").stdout.decode()
+    assert option == "--extra" or f"{option} " not in usage
+
+
+@pytest.mark.parametrize(
+    ("args", "shown"),
+    [
+        (("--s=kestrelterm",), "ambiguous option: --s could match --scan, --stdin"),
+        (("--s=kestrelterm could match plover",), "ambiguous option: --s could match --scan, --stdin"),
+        (("--stdin", "--nope=kestrelterm"), "unrecognized arguments: --nope"),
+        (("--stdin", "--nope=kestrelterm=--plover"), "unrecognized arguments: --nope"),
+        (("first.md", "--json", "kestrelterm"), "unrecognized arguments: 1 not shown"),
+        (("--stdin", "-kestrelterm", "--nope"), "unrecognized arguments: --nope, 1 not shown"),
+        (("--stdin", "--extrakestrelterm"), "unrecognized arguments: 1 not shown"),
+        (("--stdin=kestrelterm",), "argument --stdin: takes no value"),
+        (("--group", "kestrelterm"), "argument --group: invalid choice (choose from"),
+        (("--dry-run", "--scan"), "argument --scan: not allowed with argument --dry-run"),
+        (("--extra",), "argument --extra: expected one argument"),
+    ],
+)
+def test_argument_errors_never_echo_a_value(args: tuple[str, ...], shown: str) -> None:
+    """A mistyped option can carry a private term: the error names the option and never the value."""
+    res = run_stdin(*args)
+    assert res.returncode == 2
+    assert res.stdout == b""
+    err = res.stderr.decode()
+    assert "kestrelterm" not in err and "plover" not in err
+    assert err.splitlines()[-1].startswith(f"sanitize-reports: error: {shown}")
