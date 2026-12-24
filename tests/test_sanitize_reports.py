@@ -643,6 +643,72 @@ def test_a_missing_default_folder_is_not_named_when_terms_are_given(tmp_path: Pa
     assert res.stderr.splitlines()[-1] == "sanitize-reports: error: no such file or directory: the reports folder of this git repository"
 
 
+@pytest.mark.parametrize("space", ["", " "], ids=["compact", "spaced"])
+@pytest.mark.parametrize("ending", ["", "\\", "\""], ids=["plain", "backslash-end", "quote-end"])
+@pytest.mark.parametrize("piece", ["\u00e4", "\\", "\"", "\n", "\t", "&", "/", "\\\u00e4", "\\\\\"", "\U0001f600"])
+def test_c_nested_json_value_with_escapes_is_hidden(tmp_path: Path, piece: str, ending: str, space: str) -> None:
+    """Rule c: a value whose JSON text holds escapes is hidden whole inside a JSON string; the line parses and a second run changes nothing."""
+    value = "Kes" + piece + "trel" + "Zq81" + ending
+    inner = json.dumps({"password": value, "note": "stays here"}, separators=(",", ":" + space)).replace("&", "\\u0026")
+    out = sanitize(tmp_path, json.dumps({"t": inner, "n": 1}) + "\n", *IDENTITY)
+    assert "trel" not in out and "Zq81" not in out
+    assert json.loads(out)["n"] == 1
+    assert json.loads(jsonl_text(out)) == {"password": REDACTION_MARKER, "note": "stays here"}
+    assert sanitize(tmp_path, out, *IDENTITY) == out
+
+
+def test_c_escaped_value_with_an_outer_unicode_escape_is_hidden(tmp_path: Path) -> None:
+    """Rule c: the value of one JSON level may hold an escape of the outer string itself."""
+    out = sanitize(tmp_path, json.dumps({"t": "password = \"Kes\u00e4trel" + "Zq81\" and more"}) + "\n", *IDENTITY)
+    assert jsonl_text(out) == "password = \"[REDACTED]\" and more"
+
+
+@pytest.mark.parametrize("whitespace", ["\n", "\r", "\t"])
+def test_c_outer_whitespace_escape_still_ends_the_value(tmp_path: Path, whitespace: str) -> None:
+    """Rule c: a line break or tab of the outer string is whitespace, so a value never runs into the next line."""
+    text = json.dumps({"t": f"password = \"kestrel{whitespace}and-more-words\" end"}) + "\n"
+    assert sanitize(tmp_path, text, *IDENTITY) == text
+
+
+def test_c_escaped_rule_runs_only_on_what_the_first_rule_left(tmp_path: Path) -> None:
+    """Rule c: an escaped value that would run into the next credential must not take the quote the other one needs."""
+    password = "Zq9" + "hunterx7"
+    text = "token=\\\"abcdefgh\\\\n,password=\\\"" + password + "\\\""
+    out = sanitize(tmp_path, text + "\n", *IDENTITY)
+    assert password not in out
+    assert sanitize(tmp_path, out, *IDENTITY) == out
+    line = '{"t": "' + text + '"}\n'
+    json.loads(line)
+    out = sanitize(tmp_path, line, *IDENTITY)
+    assert password not in out
+    json.loads(out)
+
+def test_c_escaped_value_never_ends_on_the_quote_of_the_next_credential(tmp_path: Path) -> None:
+    """Rule c: a quote with a word character after it opens another value; taking it as the end would drop the key of that value and show it."""
+    # A value with no closing quote is no literal: the line stays as it is, and a second run has nothing to add.
+    unfinished = "token=\\\"abcdefgh\\\\n,password=\\\"" + "Zq9" + "hunterx7" + "\n"
+    assert sanitize(tmp_path, unfinished, *IDENTITY) == unfinished
+    out = sanitize(tmp_path, "token=\\\"abcdefgh\\\\n,password=\\\"" + "Zq9\\\\nhunterx7" + "\\\"\n", *IDENTITY)
+    assert "hunterx7" not in out
+    assert sanitize(tmp_path, out, *IDENTITY) == out
+
+
+def test_c_deeper_json_nesting_stays_visible(tmp_path: Path) -> None:
+    """Rule c: README limit, pinned so that a change of it is noticed: escapes are read one JSON string deep, not two."""
+    value = "Kes\u00e4" + "trel" + "Zq81"
+    text = json.dumps(json.dumps({"t": json.dumps({"password": value})})) + "\n"
+    assert sanitize(tmp_path, text, *IDENTITY) == text
+
+def test_c_placeholder_before_an_escape_does_not_uncover_a_later_credential(tmp_path: Path) -> None:
+    """Rule c: a value that starts like a placeholder is left alone, so it must not swallow a credential that has its own match."""
+    # Built apart: the pair in one literal reads as a real assignment to the secret scan of the commit gate.
+    value = "${VAR}\n" + ".token=" + "kestrel" + "Zq81"
+    text = json.dumps({"t": json.dumps({"password": value})}) + "\n"
+    out = sanitize(tmp_path, text, *IDENTITY)
+    assert "Zq81" not in out
+    assert "${VAR}" in out
+
+
 def test_extra_file_counts_a_location_rewritten_in_two_rounds_once(tmp_path: Path) -> None:
     """USER written in round 1 becomes part of a host match in round 2: that is one location, so one identity; HOST in the source text is not counted."""
     terms = tmp_path / "terms.txt"

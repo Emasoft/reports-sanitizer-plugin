@@ -76,6 +76,20 @@ CRED = re.compile(
     r"(?P<val>\\\"[^\"\\\s]{8,}\\\"|\"[^\"\s]{8,}\"|\x27[^\x27\s]{8,}\x27|[^\s\"\x27,;]{8,})",
     re.IGNORECASE,
 )
+# WHY a second rule for an escaped literal with escapes in the value: JSON text inside a JSON string doubles every backslash, so a non-ASCII letter, a
+# quote or a line break in the value (\\u00e4, \\\", \\n) ended the literal of CRED and the value stayed visible. Each step of the value reads one
+# character or one whole escape (a lone backslash with u, / or b; or a doubled backslash with what it escapes), and no two steps can start alike, so there
+# is one reading and matching stays linear. A lone \n, \r or \t is whitespace of the outer string and ends the value. A value that starts like a
+# placeholder is refused here, because cred_repl would leave it alone and a credential inside it would lose its own match.
+# WHY not one more alternative of CRED: such a value can run on to the opening quote of the next credential, which then lost its own match and stayed
+# visible. As a rule of its own, right after CRED, it only sees what CRED left.
+CRED_ESCAPED = re.compile(
+    CRED.pattern.partition("(?P<val>")[0]
+    # WHY the closing quote must not touch a word character or the bracket of a label: such a quote opens the value of the next credential, which would
+    # stay visible or, once hidden, lose its key.
+    + r"(?P<val>\\\"(?!(?-i:\[REDACTED)|[$<{])(?:[^\"\\\s]|\\[u/b]|\\\\(?:[^\"\\\s]|\\[\"\\u/b])){8,}\\\"(?![\w\[]))",
+    re.IGNORECASE,
+)
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
 # WHY search the fixed separator first: an unbounded scheme prefix can backtrack quadratically on long dotted chains, a cap can miss long schemes,
 # and a lookbehind was tested and stopped hiding the credential. Scan backward instead: scheme runs are disjoint between separators, and login
@@ -303,6 +317,7 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
         ("bearer", BEARER, lambda m: f"{m.group(1)} [REDACTED]"),
         ("ssh", SSH, "[REDACTED SSH KEY]"),
         ("cred", CRED, cred_repl),
+        ("cred", CRED_ESCAPED, cred_repl),
         ("url", URL_LOGIN, url_login_repl),
     ]
     # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.

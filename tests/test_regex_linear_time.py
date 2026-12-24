@@ -92,3 +92,26 @@ def test_extra_file_terms_linear_on_hyphen_chain(monkeypatch: pytest.MonkeyPatch
     elapsed = time.perf_counter() - start
     assert out == "[REDACTED]" * 16001
     assert elapsed < LIMIT_S
+
+BS = chr(92)
+ESCAPED_KEY = "password" + BS + "\": " + BS + "\""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        ESCAPED_KEY + BS * 200_001,
+        ESCAPED_KEY + (BS * 3 + "\"") * 60_000,
+        ESCAPED_KEY + (BS * 2 + "u00e4") * 60_000,
+        ESCAPED_KEY + (BS * 3 + "u00e4") * 60_000,
+        ESCAPED_KEY + "a" * 200_000,
+        (ESCAPED_KEY + BS * 2 + "n") * 16_000,
+        ("password=" + BS * 3 + "\"") * 16_000,
+        (ESCAPED_KEY + "abcdefg" + BS * 2) * 16_000,
+    ],
+    ids=["backslashes", "escaped-quotes", "inner-unicode", "outer-unicode", "no-close", "many-keys", "keys-in-value", "key-after-escape"],
+)
+def test_cred_rule_linear_on_escaped_values_without_an_end(text: str) -> None:
+    """The escapes of a JSON-escaped value have one reading each, so a value with no closing quote must not backtrack."""
+    _, elapsed = timed("cred", text)
+    assert elapsed < LIMIT_S
