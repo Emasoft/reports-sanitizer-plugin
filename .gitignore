@@ -23,6 +23,8 @@ build/
 .ruff_cache/
 node_modules/
 
+# publish.py writes its release notes here and leaves them untracked. Unignored, they would make the tree dirty and stop the next publish.
+/reports/publish/
 .env.*
 id_rsa*
 *.pem
