@@ -321,8 +321,8 @@ jobs:
           fi
 
       # WHY a checkout of the core: this repo ships only the core's runtime files (vendor/secrets-shield-core/), so the
-      # core's own suites run from the commit pinned in UPSTREAM.json, after sync_core.py has proved that every shipped
-      # file is byte-identical to that commit. Once per OS, not once per pytest shard.
+      # core's own suites run from the commit pinned in UPSTREAM.json, after sync_core.py has proved that every file pinned
+      # there has its pinned sha256 both in the vendored copy and in that checkout. Once per OS, not once per pytest shard.
       - name: Read the pinned core commit
         if: matrix.group == 1
         id: core-pin
