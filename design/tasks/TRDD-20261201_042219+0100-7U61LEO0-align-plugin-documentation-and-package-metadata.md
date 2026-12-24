@@ -28,8 +28,8 @@ Plugin #6. Preserve reports-sanitizer install slug and report-sanitizer Python n
 
 ## Implementation evidence
 
-Local acceptance: preserved install and Python names; docs explain private terms and Windows status. Both dev declarations aligned, offline lock check passed, resolved non-root records unchanged. No icon change: directory listing support is not local install support.
+Local acceptance: preserved install and Python names; docs explain private terms and Windows status. Both dev declarations aligned, offline lock check passed, resolved non-root records unchanged. 2026-12-24: icon added as assets/icon.png with the manifest field icon, which the plugin manifest reference documents for the listing in Anthropic's directory; Claude Code itself does not read it. This replaces the earlier choice to add none.
 
 ## Acceptance checklist
 
-- [x] Preserved install and Python names, documented Windows as untested, and aligned both dev declarations with an offline lock check and unchanged resolved packages. The local install icon remains unchanged.
+- [x] Preserved install and Python names, documented Windows as untested, and aligned both dev declarations with an offline lock check and unchanged resolved packages. The icon passes claude plugin validate --strict (2.1.354).

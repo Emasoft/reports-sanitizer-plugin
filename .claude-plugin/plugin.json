@@ -9,6 +9,7 @@
   "homepage": "https://github.com/Emasoft/reports-sanitizer-plugin",
   "repository": "https://github.com/Emasoft/reports-sanitizer-plugin",
   "license": "MIT",
+  "icon": "./assets/icon.png",
   "keywords": [
     "security",
     "secrets",
