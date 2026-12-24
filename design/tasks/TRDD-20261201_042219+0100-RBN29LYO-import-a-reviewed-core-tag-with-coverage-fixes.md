@@ -4,7 +4,7 @@ title: Import a reviewed Core tag with coverage fixes
 column: blocked
 status: tasked
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-11T21:48:52+0100
+updated: 2026-12-24T11:02:20+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -16,7 +16,7 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:19+0100
 unblock-when: [decision:reviewed-core-tag]
-blocked-by: []
+blocked-by: [gh:Emasoft/secrets-shield-core#22]
 blocker-probe: gh issue view 7 --repo Emasoft/secrets-shield-core --json state --jq .state
 blocker-holds-if: not-match:^CLOSED$
 pre-block-column: backburner
