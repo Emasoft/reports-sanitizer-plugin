@@ -807,6 +807,10 @@ def main(argv: list[str] | None = None) -> int:
     # Reject incompatible modes before opening a private terms file.
     if args.stdin and args.paths:
         ap.error("--stdin reads standard input and takes no PATH")
+    # WHY: Path("") is Path("."), so `sanitize-reports "$DIR"` with DIR unset would rewrite the current folder, and nothing keeps
+    # the replaced text (issue #9).
+    if "" in args.paths:
+        ap.error("PATH is empty (an unset shell variable?); pass . for the current folder")
     if args.stdin and args.json and mode == "write":
         ap.error("--json cannot be combined with --stdin in write mode: stdout carries the redacted text (use --dry-run or --scan)")
     if args.stdin:

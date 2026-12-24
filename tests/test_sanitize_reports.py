@@ -580,6 +580,21 @@ def test_bad_usage_exit_2(tmp_path: Path) -> None:
     assert run(str(tmp_path / "nope")).returncode == 2
 
 
+@pytest.mark.parametrize("flags", [[], ["--scan"], ["--dry-run"]])
+def test_an_empty_path_is_bad_usage_and_writes_nothing(tmp_path: Path, flags: list[str]) -> None:
+    """An empty PATH (an unset shell variable) exits 2 and leaves the current folder as it is, also beside a good PATH."""
+    f = tmp_path / "r.md"
+    f.write_text(f"{HOME}/x\n")
+    good = tmp_path / "good.md"
+    good.write_text(f"{HOME}/y\n")
+    for paths in ([""], [str(good), ""]):
+        res = run(*flags, *paths, cwd=tmp_path)
+        assert res.returncode == 2, res.stdout
+        assert "PATH is empty" in res.stderr
+    assert f.read_text() == f"{HOME}/x\n"
+    assert good.read_text() == f"{HOME}/y\n"
+
+
 def test_default_path_is_git_reports(tmp_path: Path) -> None:
     """With no PATH the script sanitizes <git toplevel>/reports."""
     # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.

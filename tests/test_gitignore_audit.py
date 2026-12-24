@@ -213,3 +213,10 @@ def test_expect_without_apply_exits_2(tmp_path: Path) -> None:
     done = run(repo, "--no-secret-scan", "--expect", "000000000000")
     assert done.returncode == 2
     assert "--expect needs --apply" in done.stderr
+
+
+def test_an_empty_repo_is_bad_usage(tmp_path: Path) -> None:
+    """--repo "" (an unset shell variable) exits 2 and is never read as the repo of the current folder."""
+    res = subprocess.run([sys.executable, str(SCRIPT), "--repo", ""], cwd=make_repo(tmp_path, {"a.log": "x\n"}), capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    assert res.returncode == 2
+    assert "--repo is empty" in res.stderr
