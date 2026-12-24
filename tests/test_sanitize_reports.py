@@ -563,6 +563,9 @@ def test_extra_file_without_a_term_is_bad_usage(tmp_path: Path, content: bytes) 
     assert report.read_text(encoding="utf-8") == f"{SYNTH_USER}\n"
 
 
+ADDRESS = "jane.roe" + "@" + "acme-mail" + ".io"  # a made-up address the email rule hides
+RK = "Acme Rocket <rk" + "@" + "acme-corp.test>"
+UUID_TERM = "plan 123e4567-e89b-42d3-a456-426614174000 kestrel"
 
 
 def term_args(tmp_path: Path, source_kind: str, *terms: str) -> tuple[tuple[str, ...], dict[str, str] | None]:
@@ -574,6 +577,102 @@ def term_args(tmp_path: Path, source_kind: str, *terms: str) -> tuple[tuple[str,
     terms_file = tmp_path / "terms.txt"
     terms_file.write_text("\n".join(terms) + "\n", encoding="utf-8")
     return ("--extra-file", str(terms_file)), None
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "environment", "file"])
+@pytest.mark.parametrize(
+    ("term", "text", "expected"),
+    [
+        ("/home/qqother/client-acme", "see /home/qqother/client-acme now", "see [REDACTED] now"),
+        ("/home/qqother/client-acme", "see /home/QQ/x and ~/Client-Acme/b", "see ~/x and [REDACTED]/b"),
+        (RK, f"by {RK} now", "by [REDACTED] now"),
+        (f"{ADDRESS} project-kestrel", f"see {ADDRESS} project-kestrel now", "see [REDACTED] now"),
+        ("C:\\Users\\janeroe\\kestrel plan", "see C:\\Users\\janeroe\\kestrel plan now", "see [REDACTED] now"),
+        # The shield parks its own marks in the text; the label in the rendered term must meet the parked mark.
+        (FAKE_SECRETS[0] + " kestrel", f"see {FAKE_SECRETS[0]} kestrel now", "see [REDACTED] now"),
+        ("kestrel " + FAKE_SECRETS[3], f"see kestrel {FAKE_SECRETS[3]} now", "see [REDACTED] now"),
+        # A secret-shield marker and a label are never entered: "host-key" of the marker is not a rendered term.
+        (f"{HOST}-key", f"[REDACTED-BY-SECRET-SHIELD. Type: host-key. ID: {UUID_TERM[5:41]}] {HOST}-key", f"[REDACTED-BY-SECRET-SHIELD. Type: host-key. ID: {UUID_TERM[5:41]}] [REDACTED]"),
+        # The rest is too short to be private: the term adds nothing to the home and email rules.
+        ("/home/qqother/ab", "see /home/qqother/ab now", "see ~/ab now"),
+        ("/Users/Jose", "/Users/Jose\u0301qsmith/x", "~/x"),
+    ],
+)
+def test_leftover_of_a_rewritten_term_is_hidden(tmp_path: Path, source_kind: str, term: str, text: str, expected: str) -> None:
+    """A term that an earlier rule rewrote is hidden in its rewritten form, whatever way it is given; a second run changes nothing."""
+    args, env = term_args(tmp_path, source_kind, term)
+    out = sanitize(tmp_path, text + "\n", *args, *IDENTITY, env=env)
+    assert out == expected + "\n"
+    assert sanitize(tmp_path, out, *args, *IDENTITY, env=env) == out
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "environment", "file"])
+def test_several_rewritten_terms_are_hidden_together_and_counted_as_extra(tmp_path: Path, source_kind: str) -> None:
+    """Each hidden leftover is one extra replacement, next to the kinds of the rules that ran before it."""
+    args, env = term_args(tmp_path, source_kind, "/home/qqother/client-acme", RK, "/home/qqother/client-acme/plan b")
+    report = tmp_path / "report.txt"
+    report.write_text(f"/home/qqother/client-acme/plan b, /home/qqother/client-acme, {RK}\n", encoding="utf-8")
+    result = run("--json", *args, *IDENTITY, str(report), env=env)
+    assert result.returncode == 0, result.stderr
+    assert report.read_text(encoding="utf-8") == "[REDACTED], [REDACTED], [REDACTED]\n"
+    assert json.loads(result.stdout)["files"][0]["kinds"] == {"email": 1, "extra": 3, "path": 2}
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "environment", "file"])
+@pytest.mark.parametrize(
+    ("group", "term", "text", "expected"),
+    [
+        # Alone the term is no ssh command, so it is also rendered as a part of one.
+        ("ssh-login", "bob" + "@kestrel-box", "ssh -p 22 bob" + "@kestrel-box now", "ssh -p 22 [REDACTED] now"),
+        ("ssh-login", "bob" + "@kestrel-box", "ask bob" + "@kestrel-box now", "ask [REDACTED] now"),
+        ("uuid", UUID_TERM, f"x {UUID_TERM} y", "x [REDACTED] y"),
+    ],
+)
+def test_leftover_of_a_term_rewritten_by_a_group_is_hidden(tmp_path: Path, source_kind: str, group: str, term: str, text: str, expected: str) -> None:
+    """The opt-in groups rewrite terms too."""
+    args, env = term_args(tmp_path, source_kind, term)
+    out = sanitize(tmp_path, text + "\n", *args, "--group", group, *IDENTITY, env=env)
+    assert out == expected + "\n"
+    assert sanitize(tmp_path, out, *args, "--group", group, *IDENTITY, env=env) == out
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "environment", "file"])
+@pytest.mark.parametrize(
+    ("identity", "terms", "text", "expected"),
+    [
+        (("john", HOST), ("John Smith",), "author: John Smith", "author: [REDACTED]"),
+        ((SYNTH_USER, "kestrel"), ("alpha-kestrel",), "on alpha-kestrel or kestrel", "on [REDACTED] or HOST"),
+        # Only text an earlier rule wrote is a leftover: the word user is not the label USER.
+        (("john", HOST), ("John Smith",), "user smith", "user smith"),
+    ],
+)
+def test_leftover_of_a_term_with_an_identity_is_hidden(
+    tmp_path: Path, source_kind: str, identity: tuple[str, str], terms: tuple[str, ...], text: str, expected: str
+) -> None:
+    """The user or host rule rewrites its part of a longer term; the rest does not stay visible."""
+    args, env = term_args(tmp_path, source_kind, *terms)
+    out = sanitize(tmp_path, text + "\n", *args, "--user", identity[0], "--host", identity[1], env=env)
+    assert out == expected + "\n"
+    assert sanitize(tmp_path, out, *args, "--user", identity[0], "--host", identity[1], env=env) == out
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "environment", "file"])
+def test_a_label_word_inside_a_term_still_matches_in_any_case(tmp_path: Path, source_kind: str) -> None:
+    """HOST in HOSTING is a part of the term and not the label HOST, so the term is found in every letter case."""
+    address = "ops" + "@" + "acme-corp.test"
+    args, env = term_args(tmp_path, source_kind, f"ACME HOSTING <{address}>")
+    out = sanitize(tmp_path, f"ACME HOSTING <{address}> and Acme Hosting <{address}>\n", *args, *IDENTITY, env=env)
+    assert out == "[REDACTED] and [REDACTED]\n"
+
+
+@pytest.mark.parametrize("source_kind", ["argument", "environment", "file"])
+@pytest.mark.parametrize("term", ["\"/home/qqother/clients", "/home/qqother/clients\\"])
+def test_a_term_with_a_quote_or_backslash_at_its_end_keeps_json_valid(tmp_path: Path, source_kind: str, term: str) -> None:
+    """The rewritten form is matched without the quote or backslash at its ends: those can be JSON syntax in the text."""
+    args, env = term_args(tmp_path, source_kind, term)
+    for value in ("say \"/home/qqother/clients\" ok", "/home/qqother/clients\\"):
+        out = sanitize(tmp_path, json.dumps({"p": value}) + "\n", *args, *IDENTITY, env=env)
+        assert "clients" not in json.loads(out)["p"]
 
 
 @pytest.mark.parametrize("source_kind", ["argument", "file"])
@@ -611,6 +710,37 @@ def test_a_term_never_stops_an_earlier_rule(
     assert sanitize(tmp_path, out, *args, "--user", identity[0], "--host", identity[1], env=env) == out
 
 
+@pytest.mark.parametrize("file_terms", [False, True], ids=["argument", "file"])
+def test_terms_are_rendered_once_and_plain_terms_cost_no_shield_call(monkeypatch: pytest.MonkeyPatch, file_terms: bool) -> None:
+    """A run with no term, or with plain words, sends nothing more to the shield; other terms are rendered before the first text, not for each one."""
+    bun = shutil.which("bun")
+    assert bun is not None
+    nonce = "abcdefabcdef"
+    calls: list[object] = []
+    request = sr.Shield._request
+
+    def counted(self: object, payload: dict[str, object]) -> object:
+        calls.append(payload["op"])
+        return request(self, payload)
+
+    # The real shield answers every request; only the count is added.
+    monkeypatch.setattr(sr.Shield, "_request", counted)
+    for terms, has_leftovers in (([], False), (["kestrel", "John Plover"], False), (["kestrel-7"], False), (["/home/qqother/client-acme"], True)):
+        shield = sr.Shield(bun)
+        calls.clear()
+        try:
+            rules = sr.build_rules(([SYNTH_USER], [HOST], terms), (), file_terms=file_terms and bool(terms))
+            rules = sr.add_leftovers(rules, terms, shield, nonce, file_terms=file_terms and bool(terms))
+            assert (rules.leftovers is not None) == has_leftovers
+            rendering = len(calls)
+            assert bool(rendering) == any(re.search(r"[^A-Za-z ]", t) for t in terms)
+            for _ in range(2):
+                sr.sanitize_text("see ~/client-acme", rules, shield, nonce, file_terms=file_terms and bool(terms))
+            assert len(calls) == rendering + 6
+        finally:
+            shield.close()
+
+
 def test_path_like_term_inside_a_secret_does_not_split_the_secret(tmp_path: Path) -> None:
     """The secret rules run first: a term found inside a credential value must not leave the rest of that value visible."""
     value = "kes/trel" + "Zq81" + "xW"
@@ -641,6 +771,12 @@ def test_a_missing_default_folder_is_not_named_when_terms_are_given(tmp_path: Pa
     res = run("--extra", "kestrel", *IDENTITY, cwd=tmp_path)
     assert res.returncode == 2
     assert res.stderr.splitlines()[-1] == "sanitize-reports: error: no such file or directory: the reports folder of this git repository"
+
+
+def test_extra_argument_keeps_its_word_boundaries(tmp_path: Path) -> None:
+    """Without a terms file a term ending in punctuation still needs a non-word character after it, beside a rewritten term too."""
+    out = sanitize(tmp_path, "John Smith alpha-beta\n", "--extra", "John Smith", "--extra", "alpha-", "--user", "john", "--host", HOST)
+    assert out == "[REDACTED] alpha-beta\n"
 
 
 @pytest.mark.parametrize("space", ["", " "], ids=["compact", "spaced"])

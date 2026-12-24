@@ -115,3 +115,35 @@ def test_cred_rule_linear_on_escaped_values_without_an_end(text: str) -> None:
     """The escapes of a JSON-escaped value have one reading each, so a value with no closing quote must not backtrack."""
     _, elapsed = timed("cred", text)
     assert elapsed < LIMIT_S
+
+
+NONCE = "abcdefabcdef"
+MARK = f"[REDACTED-{NONCE}-0]"
+# Rendered forms of 50 terms: home, identity and label leftovers, some of them the start of others.
+FORMS = [f"~/client-{'acme-' * (i % 7)}{i}" for i in range(30)] + [f"USER Smith {i}" for i in range(10)] + [f"[REDACTED TOKEN] kestrel {i}" for i in range(9)] + ["[REDACTED]-abc"]
+
+
+@pytest.mark.parametrize("edge_aware", [False, True], ids=["argument", "file"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "~/client-acme-acme-" * 10_000,
+        "~" * 200_000,
+        "USER Smith " * 18_000,
+        MARK + " kestrel " + "x" * 200_000,
+        (MARK + " kestrel ") * 7_000,
+        f"[REDACTED-{NONCE}-" + "1" * 200_000,
+        "[REDACTED " + "A" * 200_000,
+        "[REDACTED" * 22_000,
+        "[REDACTED-BY-SECRET-SHIELD. Type: " + "a" * 200_000,
+        "[REDACTED]" + "-abc" * 50_000,
+    ],
+    ids=["home-near-miss", "tildes", "identity-near-miss", "long-line", "marks", "mark-digits", "label-letters", "label-starts", "shield-marker", "chain"],
+)
+def test_leftovers_linear_with_50_terms(text: str, edge_aware: bool) -> None:
+    """The leftover pattern of 50 terms reads a hostile line in linear time, and the repeats of the step are bounded."""
+    assert len(FORMS) == 50
+    pattern = sr.leftover_regex(FORMS, NONCE, edge_aware=edge_aware)
+    start = time.perf_counter()
+    sr.hide_leftovers(text, pattern)
+    assert time.perf_counter() - start < LIMIT_S

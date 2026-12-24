@@ -232,11 +232,11 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
     )
 
 
-def term_regex(terms: list[str], *, edge_aware: bool = False) -> re.Pattern[str] | None:
+def term_regex(terms: list[str], *, edge_aware: bool = False, source: Callable[[str], str] = re.escape) -> re.Pattern[str] | None:
     if not terms:
         return None
     if not edge_aware:
-        return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
+        return re.compile(r"(?<!\w)(?:" + "|".join(source(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
     # WHY edge-aware boundaries on the terms-file path (TRDD-LMW9LHXZ): a boundary is checked only on a term edge that is itself a word
     # character. A term edge that is punctuation ("alpha-") already ends the word, so a bracket label written next to it can no longer
     # turn a miss into a hit on the next run; together with the rounds in apply_term_rounds the output is a fixpoint reached in a bounded
@@ -245,7 +245,7 @@ def term_regex(terms: list[str], *, edge_aware: bool = False) -> re.Pattern[str]
     for t in sorted(terms, key=len, reverse=True):
         before = r"(?<!\w)" if re.match(r"\w", t[0]) else ""
         after = r"(?!\w)" if re.match(r"\w", t[-1]) else ""
-        alternatives.append(before + re.escape(t) + after)
+        alternatives.append(before + source(t) + after)
     return re.compile("|".join(alternatives), re.IGNORECASE)
 
 
@@ -261,6 +261,8 @@ class Rules(NamedTuple):
     pre: list[Rule]
     homes: list[str]
     post: list[Rule]
+    # The rewritten forms of the extra terms, for the last step (hide_leftovers); added once per run by add_leftovers, None when no term has one.
+    leftovers: re.Pattern[str] | None = None
 
 GROUPS = ("ssh-login", "uuid")
 # Opt-in groups (--group NAME), off by default: ssh-login and uuid. ssh-login runs as a Python rule after the shield and before the rules above; its marker
@@ -441,6 +443,59 @@ def apply_term_rounds(text: str, rules: list[Rule], marker_span: re.Pattern[str]
             pos = end
         text, written = "".join(out), moved
     raise TermRoundsError(f"identity and extra terms did not settle within {MAX_TERM_ROUNDS} rounds")
+
+
+# What the rules before the extra rule write: the labels, and the replacements of a name or a home path.
+# WHY whole words for the two names: HOST inside HOSTING is a part of the term, not a label, and must still match in any letter case.
+REWRITTEN = re.compile(PROTECT.pattern + r"|(?<!\w)(?:USER|HOST)(?!\w)|%USERPROFILE%|~")
+
+
+def leftover_source(form: str, nonce: str) -> str:
+    """The regex source of one rendered term: a label also matches a parked Core mark, which stands for a label in the text."""
+    # WHY the lookahead: a term that ends in an opening bracket must not take the bracket of a label or of a mark.
+    # WHY (?-i:): only a replacement written by a rule counts, and those have one spelling; the word "user" of a report is not the label USER.
+    literal = r"\[(?-i:(?!(?:JANITOR-)?REDACTED))"
+    source = ""
+    pos = 0
+    for m in REWRITTEN.finditer(form):
+        mark = rf"|\[REDACTED-{re.escape(nonce)}-\d+\]" if m.group(0).startswith("[") else ""
+        source += re.escape(form[pos : m.start()]).replace(r"\[", literal) + f"(?-i:{re.escape(m.group(0))}{mark})"
+        pos = m.end()
+    return source + re.escape(form[pos:]).replace(r"\[", literal)
+
+
+def leftover_regex(forms: list[str], nonce: str, *, edge_aware: bool) -> re.Pattern[str] | None:
+    """One pattern for all rendered terms (group leftover), longest first, with the word boundaries of the extra rule."""
+    rx = term_regex(sorted(forms, key=len, reverse=True), edge_aware=edge_aware, source=lambda form: leftover_source(form, nonce))
+    if rx is None:
+        return None
+    # WHY the labels and marks are alternatives of their own: a whole one is consumed here, so no leftover can start inside it (HOST-key in "Type: HOST-key").
+    # WHY the first-character test: most characters of a report start no form, and trying 50 forms at each of them made a long line slow.
+    first = "".join(re.escape(c) for c in sorted({form[0] for form in forms}))
+    return re.compile(rf"(?=[{first}])(?P<leftover>{rx.pattern})|(?-i:{'|'.join(label_sources(nonce))})", re.IGNORECASE)
+
+
+def hide_leftovers(text: str, pattern: re.Pattern[str]) -> tuple[str, int]:
+    """Hide the extra terms that an earlier rule rewrote ("USER Smith" of "John Smith", "~/plan" of a home path); return the text and the number of places.
+    WHY last: the earlier rules must see the text as it was written. A term hidden before them cut a home path, a name or an address in two, and the rest of
+    it stayed visible. Here every hit is text that would otherwise stay visible, so this step can only hide more."""
+    total = 0
+    # WHY rounds: a [REDACTED] written here can complete a term whose rendering starts or ends with that label. Bounded, so a hostile chain stays linear.
+    for _ in range(MAX_TERM_ROUNDS):
+        hits = 0
+
+        def hide(m: re.Match[str]) -> str:
+            nonlocal hits
+            if m.group("leftover") is None:
+                return m.group(0)
+            hits += 1
+            return "[REDACTED]"
+
+        text = pattern.sub(hide, text)
+        if not hits:
+            break
+        total += hits
+    return text, total
 
 
 def apply_rules_outside_markers(
@@ -685,12 +740,51 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
         counts["path"] += n
     term_done, term_counts = apply_rules_outside_markers(homed, rules.post, nonce, file_terms=file_terms)
     counts.update(term_counts)
+    if rules.leftovers is not None:
+        term_done, leftover_hits = hide_leftovers(term_done, rules.leftovers)
+        if leftover_hits:
+            counts["extra"] += leftover_hits
     out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], term_done)
     for kind, n in hits.items():
         counts[LEGACY_KINDS.get(kind, TOKEN_LEGACY)[1]] += n
     if control_hits:
         counts["control"] += control_hits
     return out, counts
+
+
+# Terms of letters and single spaces: no shield or pre rule can change them (each needs a digit or punctuation, or one long run of letters), so their
+# rendering needs no shield call. Bearer is left out because it is the one word a rule joins to the word after it.
+PLAIN_TERM = re.compile(r"(?!.*\bbearer\b)[^\W\d_]{1,15}(?: [^\W\d_]{1,15})*", re.IGNORECASE)
+
+
+def render_term(term: str, rules: Rules, shield: Shield, nonce: str, *, file_terms: bool) -> str:
+    """The term as the rules before the extra rule leave it."""
+    rules = rules._replace(post=[r for r in rules.post if r[0] != "extra"], leftovers=None)
+    if PLAIN_TERM.fullmatch(term):
+        return apply_rules_outside_markers(term, rules.post, nonce, file_terms=file_terms)[0]
+    return sanitize_text(term, rules, shield, nonce, file_terms=file_terms)[0]
+
+
+def add_leftovers(rules: Rules, terms: list[str], shield: Shield, nonce: str, *, file_terms: bool = False) -> Rules:
+    """These rules with the pattern of the last step of sanitize_text. Called once per run, with the nonce of the run (the pattern names the parked marks)."""
+    forms: set[str] = set()
+    for term in terms:
+        try:
+            rendered = [render_term(term, rules, shield, nonce, file_terms=file_terms)]
+            # The ssh-login rule needs the command word, which stands before the term and not in it.
+            if "@" in term and any(kind == "ssh-user" for kind, _, _ in rules.pre):
+                command = render_term(f"ssh {term}", rules, shield, nonce, file_terms=file_terms)
+                if command.startswith("ssh "):
+                    rendered.append(command.removeprefix("ssh "))
+        except TermRoundsError:
+            # In a text the extra rule still takes this term whole; it only has no settled leftover, which is no reason to stop the run.
+            continue
+        # WHY the ends are stripped: a term that begins or ends with a quote or a backslash would take a piece of the JSON around it and break the line.
+        # WHY at least 3 letters or digits of its own (the floor of term_problem): a form that is only a label or ~ would hide every such label.
+        ends = "\"\x27\\"
+        changed = {form.strip(ends) for form in rendered if form != term}
+        forms |= {form for form in changed if sum(c.isalnum() for c in REWRITTEN.sub("", form)) >= 3}
+    return rules._replace(leftovers=leftover_regex(list(forms), nonce, edge_aware=file_terms))
 
 
 def run_stdin(
@@ -721,8 +815,10 @@ def run_stdin(
         return 1
     rules = build_rules(terms, groups, file_terms=file_terms)
     shield = Shield(bun)
+    nonce = secrets.token_hex(6)
     try:
-        new_text, counts = sanitize_text(text, rules, shield, secrets.token_hex(6), file_terms=file_terms)
+        rules = add_leftovers(rules, terms[2], shield, nonce, file_terms=file_terms)
+        new_text, counts = sanitize_text(text, rules, shield, nonce, file_terms=file_terms)
     except ShieldError as e:
         # Fail closed: nothing has been written to stdout yet.
         print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
@@ -992,6 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
     nonce = secrets.token_hex(6)
 
     try:
+        rules = add_leftovers(rules, terms[2], shield, nonce, file_terms=file_terms)
         files, walk_errors = preflight_files if preflight_files is not None else collect(targets)
         for err in walk_errors:
             errors += 1
