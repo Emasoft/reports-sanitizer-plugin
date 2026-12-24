@@ -37,7 +37,7 @@ Both use the same secrets-shield engine as ai-maestro-janitor, vendored from Ema
 
 ## Error Handling
 
-`sanitize_reports.py` exit codes (from its docstring): 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shield core unavailable or failed. When several hold, the first of 2, 4, 1, 3, 0 wins. Exit 4: install bun when the message says bun is required; reinstall the plugin when it says the shield bridge is missing; a bridge that did not answer within its deadline is reported as such. With `--json` in write mode, a shield failure part-way lists the files already rewritten on stderr (`{"aborted": true, "files": [...]}`). Exit 2 also covers a `--user`, `--host` or `--extra` value under 3 characters or a reserved name (root, user, runner, localhost).
+`sanitize_reports.py` exit codes (from its docstring): 0 ok, 1 file error, 2 bad usage, 3 findings (`--scan` only), 4 shield core unavailable or failed. When several hold, the first of 2, 4, 1, 3, 0 wins. Exit 4: install bun when the message says bun is required; reinstall the plugin when it says the shield bridge is missing; a bridge that did not answer within its deadline is reported as such. With `--json` in write mode, a shield failure part-way lists the files already rewritten on stderr (`{"aborted": true, "files": [...]}`). Exit 2 also covers an empty path argument (an unset shell variable; pass `.` for the current folder) and a `--user`, `--host` or `--extra` value under 3 characters or a reserved name (root, user, runner, localhost).
 
 `shield_scan_cli.py` exit codes: 0 complete with no findings, 1 findings, 2 usage or fatal error (also when scan.ts or pyproject.toml cannot be read), 3 incomplete scan, 4 bun not on PATH; a child killed by a signal exits 128 plus the signal.
 
@@ -60,4 +60,4 @@ uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" /path/to/project
 ## Resources
 
 - `${CLAUDE_PLUGIN_ROOT}/README.md`: full list of what is redacted and what is not.
-- `${CLAUDE_PLUGIN_ROOT}/vendor/secrets-shield-core/KNOWN-MISSES.md`: shapes the shield engine does not catch.
+- `KNOWN-MISSES.md` of [secrets-shield-core](https://github.com/Emasoft/secrets-shield-core), at the tag that `UPSTREAM.json` names: shapes the shield engine does not catch.

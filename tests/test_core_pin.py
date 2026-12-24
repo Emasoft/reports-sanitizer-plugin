@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,7 @@ SUBPROCESS_TIMEOUT_S = 300
 ROOT = Path(__file__).resolve().parent.parent
 PIN_DIR = ROOT / "vendor" / "secrets-shield-core"
 SYNC = ROOT / "scripts" / "sync_core.py"
-# WHY only UPSTREAM.json: the folder is a pure vendor copy of the upstream tag plus its pin; this project's own files live elsewhere.
+# WHY only UPSTREAM.json: the folder is a pure vendor copy of the upstream runtime files plus its pin; this project's own files live elsewhere.
 OWN_FILES = {"UPSTREAM.json"}
 
 
@@ -54,6 +55,17 @@ def test_vendored_folder_holds_no_unlisted_file() -> None:
         if f.is_file() and f.name != ".DS_Store" and "node_modules" not in f.relative_to(PIN_DIR).parts
     }
     assert found == allowed, f"unlisted: {sorted(found - allowed)}, absent: {sorted(allowed - found)}"
+
+
+def test_only_runtime_files_and_licence_texts_are_vendored() -> None:
+    """The pin lists the core's runtime sources and licence texts and nothing else (TRDD-RBN29LYO)."""
+    # WHY: a re-pin without the --only list would ship the upstream tests, docs and design cards again; the fake credentials in
+    # those tests fail the repository secret scan, and nothing at run time reads them.
+    runtime = re.compile(r"(core/([a-z_]+|rules/[a-z-]+)|scan/[a-z]+)\.ts|LICENSE|NOTICE|licenses/[a-zA-Z-]+\.txt")
+    extra = sorted(rel for rel in pinned() if not runtime.fullmatch(rel))
+    assert not extra, f"not runtime files: {extra}"
+    # The licence texts must travel with the code they cover.
+    assert {"LICENSE", "NOTICE"} <= set(pinned())
 
 
 def test_check_passes_on_an_identical_upstream_tree_and_fails_after_one_byte_changes(tmp_path: Path) -> None:

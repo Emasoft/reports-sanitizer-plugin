@@ -320,10 +320,37 @@ jobs:
             echo "No test files found, skipping"
           fi
 
-      # Run vendored Bun suites once per OS, not once per pytest shard.
-      - name: Run vendored Bun tests
+      # WHY a checkout of the core: this repo ships only the core's runtime files (vendor/secrets-shield-core/), so the
+      # core's own suites run from the commit pinned in UPSTREAM.json, after sync_core.py has proved that every shipped
+      # file is byte-identical to that commit. Once per OS, not once per pytest shard.
+      - name: Read the pinned core commit
         if: matrix.group == 1
-        run: bun test ./vendor/secrets-shield-core/core/tests ./vendor/secrets-shield-core/scan/tests
+        id: core-pin
+        run: |
+          commit="$(uv run --no-project python -c 'import json; print(json.load(open("vendor/secrets-shield-core/UPSTREAM.json", encoding="utf-8"))["commit"])')"
+          if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::UPSTREAM.json holds no full commit id"
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the pinned core
+        if: matrix.group == 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Emasoft/secrets-shield-core
+          ref: ${{ steps.core-pin.outputs.commit }}
+          path: core-upstream
+          persist-credentials: false
+
+      - name: Verify the vendored core against its pinned commit
+        if: matrix.group == 1
+        run: uv run --no-project scripts/sync_core.py --check core-upstream
+
+      - name: Run the Bun tests of the pinned core
+        if: matrix.group == 1
+        working-directory: core-upstream
+        run: bun test
 
   test-gate:
     # Aggregate gate that produces the bare "Test" required-status-check

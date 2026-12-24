@@ -556,6 +556,10 @@
   ],
   "overrides": [
     {
+      "filename": ["vendor/secrets-shield-core/**", ".cspell.json"],
+      "words": ["ABEFS", "CDGHI", "colour", "colours", "fffd", "jsessionid", "Lkvifg", "MYSQLPASSWORD", "newpassword", "PGPASSWORD", "phpsessid", "REDISCLI", "rfbu", "sessid", "sshpass", "Tdeu", "tput"]
+    },
+    {
       "filename": ["tests/**", ".cspell.json"],
       "words": ["synthhostzz", "synthuserzz", "xbravo"]
     },
