@@ -675,6 +675,28 @@ def test_a_term_with_a_quote_or_backslash_at_its_end_keeps_json_valid(tmp_path: 
         assert "clients" not in json.loads(out)["p"]
 
 
+NONCE = "0a1b2c3d4e5f"
+
+
+@pytest.mark.parametrize(
+    ("forms", "text", "expected"),
+    [
+        # A shield marker is read as one piece: restore needs it, so no leftover may start inside it.
+        (["HOST-key"], f"[REDACTED-BY-SECRET-SHIELD. Type: HOST-key. ID: {UUID_TERM[5:41]}] HOST-key", f"[REDACTED-BY-SECRET-SHIELD. Type: HOST-key. ID: {UUID_TERM[5:41]}] [REDACTED]"),
+        # A term that ends in an opening bracket must not take the bracket of a label.
+        (["~/plan ["], "~/plan [REDACTED] and ~/plan [x]", "~/plan [REDACTED] and [REDACTED]x]"),
+        # The label written for one term can complete the next one.
+        (["USER Smith", "[REDACTED] kestrel"], "by USER Smith kestrel", "by [REDACTED]"),
+    ],
+    ids=["marker", "bracket", "rounds"],
+)
+def test_leftover_pattern_details(forms: list[str], text: str, expected: str) -> None:
+    """The last step on already rendered terms: each case needs one part of the pattern or of the repeat."""
+    pattern = sr.leftover_regex(forms, NONCE, edge_aware=True)
+    assert pattern is not None
+    assert sr.hide_leftovers(text, pattern)[0] == expected
+
+
 @pytest.mark.parametrize("source_kind", ["argument", "file"])
 def test_an_unreadable_path_name_is_no_traceback(tmp_path: Path, source_kind: str) -> None:
     """A PATH too long for the file system raises OSError; the message gives its number and never its text."""

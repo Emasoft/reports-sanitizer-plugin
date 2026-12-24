@@ -21,7 +21,7 @@ The plugin needs [bun](https://bun.sh) on PATH for the TypeScript engine.
 
     sanitize-reports [--dry-run | --scan] [--json] [--extra TERM]... [--extra-file FILE]... [--user NAME]... [--host NAME]... [--group NAME]... [PATH... | --stdin]
 
-PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; reruns change nothing. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
+PATH is a file or directory (recursed, symlinks not followed, `.git` skipped). With no PATH it sanitizes `<git toplevel of cwd>/reports`. Writes are atomic and keep the file mode; a rerun normally changes nothing. When something is glued directly to a place that was just hidden (a home path, another term, a further value), the next run can hide more, and `--scan` then reports a finding: run it again. It prints one line per changed file (`path: n replacements (kinds)`) and a summary, never a matched value. `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms.
 
 Requires [bun](https://bun.sh) on PATH: the shield core (`vendor/secrets-shield-core/core/`) runs in bun. Without it the tool exits 4 and changes nothing.
 
