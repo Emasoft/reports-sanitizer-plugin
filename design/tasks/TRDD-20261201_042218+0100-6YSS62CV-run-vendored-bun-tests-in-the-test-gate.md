@@ -4,7 +4,7 @@ title: Run vendored Bun tests in the Test gate
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:18+0100
-updated: 2026-12-01T07:54:35+0100
+updated: 2026-12-25T00:14:08+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -29,3 +29,4 @@ Plugin #6. Both vendored suites once per tested OS alongside pytest; preserve re
 ## Implementation evidence
 
 2026-12-24: the core tests no longer ship with the plugin. CI checks out the commit pinned in UPSTREAM.json, runs scripts/sync_core.py --check on it and then plain bun test inside it, once per tested OS in the existing Test gate (3663cf1). Actionlint passed locally. Candidate GitHub CI not run; Windows remains untested.
+2026-12-25: commit d024198c092b64b850baf39dc17931c8e633a603. sync_core.py also hashes the vendored copy and refuses an empty path; tests use a temporary vault. On 2026-12-24 a test run without this wrote one made-up key into the real vault of the owner's machine; the owner was told.

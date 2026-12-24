@@ -4,7 +4,7 @@ title: Load private extra redaction terms from a file
 column: backburner
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-06T12:39:04+0100
+updated: 2026-12-25T00:14:03+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -29,6 +29,7 @@ Plugin #6. Optional UTF-8 --extra-file, one literal term per line, precedence an
 ## Implementation evidence
 
 Local acceptance: focused cases passed for UTF-8 literal terms, argv/env combination, fixed errors before writes, and direct/directory/hardlink input overlaps. README and skill document private file placement. Full release suite not run.
+2026-12-25: commit dec70acf190cdfb26a7815968a76ab749b47413c. Every repeated file is loaded, a file with no term is refused, argument errors print no term, and a location rewritten in several rounds is counted once (this closes the follow-up named above).
 
 ## Acceptance checklist
 

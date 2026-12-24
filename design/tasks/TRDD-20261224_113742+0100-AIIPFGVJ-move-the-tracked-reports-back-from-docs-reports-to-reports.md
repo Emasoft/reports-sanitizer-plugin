@@ -4,7 +4,7 @@ title: Move the tracked reports back from docs/reports to reports
 column: backburner
 status: tasked
 created: 2026-12-24T11:37:42+0100
-updated: 2026-12-24T11:37:42+0100
+updated: 2026-12-25T00:22:06+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -24,3 +24,8 @@ The .gitignore comment calls /reports/ ignored and docs/reports/ TEMPORARY until
 ## Approval log
 
 - 2026-12-24T11:37:42+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-24, owner (verbatim): "fix all", sent twice. Read as: finish the open issues and fix the defects found while checking them. It does not say merge, so PR 7 stays open until the owner approves.
+
+## Implementation evidence
+
+2026-12-25: done in its own branch from main, chore/tracked-reports. The pinned strict validator accepts reports/ without the ignore line.
