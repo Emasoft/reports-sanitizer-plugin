@@ -1,10 +1,10 @@
 ---
 trdd-id: EJGV306W
 title: Hide what earlier rules leave of a private extra term
-column: backburner
+column: human_review
 status: tasked
 created: 2026-12-25T00:09:41+0100
-updated: 2026-12-25T00:22:00+0100
+updated: 2026-12-25T00:48:51+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-25T00:09:41+0100
+implementation-commits: [661dbde0dcb81050206ea1cee714e7e054f0ce94]
 ---
 
 # Hide what earlier rules leave of a private extra term
@@ -23,7 +24,9 @@ approval-datetime: 2026-12-25T00:09:41+0100
 
 - 2026-12-25T00:09:41+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-24, owner (verbatim): "fix all", sent twice. Read as: finish the open issues and fix the defects found while checking them. It does not say merge, so PR 7 stays open until the owner approves.
+- 2026-12-25T00:48:51+0100 — column → human_review by main-agent@report-sanitizer. Finished and pushed; waits for the owner to approve the merge.
 
 ## Implementation evidence
 
 Commit 661dbde0dcb81050206ea1cee714e7e054f0ce94 in PR 7. The last step hides the rewritten form of each extra term. On 900 local reports an earlier build of this design gave output identical to 3925c42. It changes --extra output without a terms file, which the plan of 2026-12-01 wanted preserved, so it is one revertible commit. Limits are in README.md.
+Correction 2026-12-25: the comparison on 900 local reports never reached the last step, so it says nothing about it. The step rests on the unit tests, which fail when its parts are removed, and on made-up random texts. In 44 of 26780 random cases a second run changed the text although commit 3925c42 was stable; in the ones inspected it only hid more. README.md says so.

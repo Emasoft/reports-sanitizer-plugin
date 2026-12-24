@@ -1,10 +1,10 @@
 ---
 trdd-id: AIIPFGVJ
 title: Move the tracked reports back from docs/reports to reports
-column: backburner
+column: human_review
 status: tasked
 created: 2026-12-24T11:37:42+0100
-updated: 2026-12-25T00:22:06+0100
+updated: 2026-12-25T00:48:55+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -25,6 +25,7 @@ The .gitignore comment calls /reports/ ignored and docs/reports/ TEMPORARY until
 
 - 2026-12-24T11:37:42+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-24, owner (verbatim): "fix all", sent twice. Read as: finish the open issues and fix the defects found while checking them. It does not say merge, so PR 7 stays open until the owner approves.
+- 2026-12-25T00:48:55+0100 — column → human_review by main-agent@report-sanitizer. Finished and pushed; waits for the owner to approve the merge.
 
 ## Implementation evidence
 

@@ -1,10 +1,10 @@
 ---
 trdd-id: 1U5EVBSL
 title: Hide credential values with escapes inside nested JSON
-column: backburner
+column: human_review
 status: tasked
 created: 2026-12-25T00:09:37+0100
-updated: 2026-12-25T00:21:57+0100
+updated: 2026-12-25T00:48:48+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-25T00:09:37+0100
+implementation-commits: [94e5a985056948dd57e9aa5a13f8ccac5045cdaa]
 ---
 
 # Hide credential values with escapes inside nested JSON
@@ -23,6 +24,7 @@ approval-datetime: 2026-12-25T00:09:37+0100
 
 - 2026-12-25T00:09:37+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-24, owner (verbatim): "fix all", sent twice. Read as: finish the open issues and fix the defects found while checking them. It does not say merge, so PR 7 stays open until the owner approves.
+- 2026-12-25T00:48:48+0100 — column → human_review by main-agent@report-sanitizer. Finished and pushed; waits for the owner to approve the merge.
 
 ## Implementation evidence
 
