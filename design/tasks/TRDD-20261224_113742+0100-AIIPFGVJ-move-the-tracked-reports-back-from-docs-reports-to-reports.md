@@ -1,0 +1,26 @@
+---
+trdd-id: AIIPFGVJ
+title: Move the tracked reports back from docs/reports to reports
+column: backburner
+status: tasked
+created: 2026-12-24T11:37:42+0100
+updated: 2026-12-24T11:37:42+0100
+current-owner: main-agent@report-sanitizer
+created-by: main-agent@report-sanitizer
+task-type: infra
+min-approval-requirement: none
+assignee: main-agent@report-sanitizer
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@report-sanitizer
+approval-datetime: 2026-12-24T11:37:42+0100
+---
+
+# Move the tracked reports back from docs/reports to reports
+
+The .gitignore comment calls /reports/ ignored and docs/reports/ TEMPORARY until CPV drops its rule. Emasoft/claude-plugins-validation#275 closed on 2026-11-28, and the owner rule is that reports/ is tracked. Steps: in a clone, remove the .gitignore block, git mv docs/reports to reports, run the pinned strict validator, Checkov, cspell and sanitize-reports --scan reports. Known: sanitize-reports flags 3 version strings in 2 files; reword them. Remove private details first: local machine paths, a session scratch path and a listing of the user's shield folder. The pinned validator was not yet tested without the .gitignore line. Move only if all pass. Not part of PR 7: the moved files would enter its Lint scope. The 15 files are old worker reports; nothing outside design/archived links to them.
+
+## Approval log
+
+- 2026-12-24T11:37:42+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.

@@ -28,4 +28,4 @@ Plugin #6. Both vendored suites once per tested OS alongside pytest; preserve re
 
 ## Implementation evidence
 
-Workflow adds both vendored Bun suites once per tested OS in the existing Test gate. Actionlint passed locally. Candidate GitHub CI not run; Windows remains untested.
+2026-12-24: the core tests no longer ship with the plugin. CI checks out the commit pinned in UPSTREAM.json, runs scripts/sync_core.py --check on it and then plain bun test inside it, once per tested OS in the existing Test gate (3663cf1). Actionlint passed locally. Candidate GitHub CI not run; Windows remains untested.

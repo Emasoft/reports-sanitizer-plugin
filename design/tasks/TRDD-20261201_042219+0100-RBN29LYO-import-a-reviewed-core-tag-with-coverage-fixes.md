@@ -4,7 +4,7 @@ title: Import a reviewed Core tag with coverage fixes
 column: blocked
 status: tasked
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-24T11:02:20+0100
+updated: 2026-12-24T11:08:41+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -17,7 +17,7 @@ approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:19+0100
 unblock-when: [decision:reviewed-core-tag]
 blocked-by: [gh:Emasoft/secrets-shield-core#22]
-blocker-probe: gh issue view 7 --repo Emasoft/secrets-shield-core --json state --jq .state
+blocker-probe: gh issue view 22 --repo Emasoft/secrets-shield-core --json state --jq .state
 blocker-holds-if: not-match:^CLOSED$
 pre-block-column: backburner
 ---
@@ -26,9 +26,9 @@ pre-block-column: backburner
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-01
 
-2026-12-24: target is core v0.4.0 (latest stable), runtime files and licence texts only (vendor_into.py --only), so the upstream tests no longer ship; CI runs them from a checkout of the pinned commit. Staged, NOT committed: UBS reports one critical in vendored core/patterns.ts:880, a false positive (it compares a quote character; secrets-shield-core issue 22). NEXT ACTION: owner allows UBS advisory mode for this one commit, or a core release without the finding; then commit, push, PR 7 checks. Verified on the staged state: 247 Python tests, Checkov 0 findings on the PR files, sync_core.py --check. 2026-12-11: the owner ordered the newest core release; v0.2.1 was committed as ff116bd. Older note: The probe checks one necessary condition; issue closure does not certify a tag. NEXT ACTION: verify a reviewed released tag against the agreed cases, then import it with the approved upstream tool and check hashes and both consumers.
+2026-12-24: PR 7 ships core v0.2.1 (the target of the owner approval of 2026-12-11), runtime files and licence texts only (vendor_into.py --only, 3663cf1), so the upstream tests no longer ship; CI runs them from a checkout of the pinned commit. OPEN on this card: the update to v0.4.0, the latest stable core. It is tested (247 Python tests, output compared on 2569 reports) but the commit gate refused it, and it exists only as local commit 4b8c4dc, which the claude-autocommit plugin made with git hooks off (ai-maestro-janitor issue 460), so that commit is not an approval. UBS reports one critical in vendored core/patterns.ts:880, a false positive (it compares a quote character; secrets-shield-core issue 22). NEXT ACTION: update to a core release without the finding, or to v0.4.0 if the owner allows the exception; redo the comparison for any newer version. 2026-12-11: the owner ordered the newest core release; v0.2.1 was committed as ff116bd. Older note: The probe checks one necessary condition; issue closure does not certify a tag.
 
-Core #7/#8 still open, v0.1.2 latest verified tag; upstream header correction needed. Core tag wait waived by the owner 2026-12-11 (target v0.2.1); never edit vendor manually; verify hashes and both consumers.
+Core tag wait waived by the owner 2026-12-11; target of the open update v0.4.0 or later. Core suite at v0.4.0: 17 timing failures at host load 180, to be read again on CI. Memory pages updated 2026-12-24. Never edit vendor manually; verify hashes and both consumers.
 Validator check (2026-12-01T06:53:43+0100): error-level validation still reports BLOCKER-RELEASED for the external-only Core dependency (3-pillars-tasks-management issue #3). This does not resolve the upstream prerequisites.
 
 ## Approval log
