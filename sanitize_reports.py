@@ -584,6 +584,14 @@ def collect(paths: list[Path]) -> Collected:
     return found
 
 
+def require_unchanged(path: Path, read_stat: os.stat_result) -> os.stat_result:
+    """Raise when the file is no longer the one that was read (read_stat, from its open descriptor); return its present stat."""
+    now = path.lstat()
+    if any(getattr(now, field) != getattr(read_stat, field) for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns")):
+        raise OSError(errno.EBUSY, "the file changed while it was read; it was left as it is")
+    return now
+
+
 def write_atomic(path: Path, data: bytes, read_stat: os.stat_result) -> int:
     """Replace the file that was read (read_stat, from its open descriptor); return how many hard links it had."""
     mode = path.stat().st_mode & 0o7777
@@ -593,9 +601,7 @@ def write_atomic(path: Path, data: bytes, read_stat: os.stat_result) -> int:
             fh.write(data)
         os.chmod(tmp, mode)
         # WHY compared here, as late as possible: text another program wrote after the read would be lost under the replace.
-        now = path.lstat()
-        if any(getattr(now, field) != getattr(read_stat, field) for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns")):
-            raise OSError(errno.EBUSY, "the file changed while it was read; it was left as it is")
+        now = require_unchanged(path, read_stat)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
@@ -1146,8 +1152,9 @@ def main(argv: list[str] | None = None) -> int:
 
     def skip(entry: Path, reason: str) -> None:
         # WHY the extra terms are hidden here: these lines name files that no output named before, and a file name can hold a private term.
-        shown, hits = apply_rules(neutralize_controls(str(entry))[0], extra_rules)
-        skip_records.append({"path": shown if hits else str(entry), "reason": reason})
+        # WHY never the original name: a term inside a terminal code is removed with the code, so no rule matches and only the original still holds it.
+        shown = apply_rules(neutralize_controls(str(entry))[0], extra_rules)[0]
+        skip_records.append({"path": shown, "reason": reason})
         print(f"{shown}: skipped: {reason}", file=sys.stderr)
 
     shield = Shield(bun)
@@ -1200,6 +1207,8 @@ def main(argv: list[str] | None = None) -> int:
                     skip(f, "not UTF-8")
                     continue
                 new_text, counts = sanitize_text(text, rules, shield, nonce, file_terms=file_terms)
+                # WHY here too, in every mode: text added to a clean report during the run was never read, so the file must not count as clean.
+                require_unchanged(f, opened_stat)
                 if new_text == text:
                     continue
                 links = write_atomic(f, new_text.encode("utf-8"), opened_stat) if mode == "write" else 1

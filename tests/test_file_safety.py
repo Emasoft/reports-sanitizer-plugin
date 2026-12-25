@@ -75,6 +75,33 @@ def test_1_a_file_changed_during_the_run_is_left_alone(tmp_path: Path, change: s
     assert not list(tmp_path.glob(".sanitize-*"))
 
 
+@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--scan"]], ids=["write", "dry-run", "scan"])
+def test_1_a_clean_file_changed_during_the_run_is_not_reported_as_clean(tmp_path: Path, flags: list[str]) -> None:
+    """A report with nothing to hide that gets private text after it was read ends the run with an error in every mode, not with exit 0."""
+    report = tmp_path / "report.md"
+    report.write_text("nothing here\n", encoding="utf-8")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    wrapper = bindir / "bun"
+    wrapper.write_text("#!/bin/sh\nprintf 'late line\\n' >> \"$REPORT\"\nexec \"$REAL_BUN\" \"$@\"\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    res = run(*flags, str(report), env={"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "REAL_BUN": tool("bun"), "REPORT": str(report)})
+    assert report.read_text(encoding="utf-8") == "nothing here\nlate line\n"
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"{report}: error: the file changed while it was read" in res.stderr
+
+
+def test_4_a_term_inside_a_terminal_code_of_a_skipped_name_is_not_printed(tmp_path: Path) -> None:
+    """A terminal code is removed whole, so a term inside it leaves no match; the original name must still not reach the JSON document."""
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / f"a{ESC}]0;kestrelterm{BEL}b.bin").write_bytes(b"\0\1")
+    res = run("--json", "--extra", "kestrelterm", str(tree))
+    assert res.returncode == 0, res.stderr
+    assert "kestrelterm" not in res.stdout + res.stderr
+    assert json.loads(res.stdout)["skipped"] == [{"path": f"{tree}/ab.bin", "reason": "binary"}]
+
+
 @pytest.mark.parametrize("given", ["the parent", "itself", "the current folder"])
 @pytest.mark.parametrize("kind", ["file", "folder"])
 def test_2_git_entries_are_never_touched(tmp_path: Path, kind: str, given: str) -> None:
@@ -152,7 +179,7 @@ def test_4_every_skipped_file_is_named(tmp_path: Path) -> None:
         (".git", ".git"),
         ("link.md", "symbolic link"),
         ("linked", "symbolic link"),
-        (f"bin{ESC}[31m{BEL}", "binary"),
+        ("bin\\x07", "binary"),
         ("[REDACTED].txt", "not UTF-8"),
     }
 
