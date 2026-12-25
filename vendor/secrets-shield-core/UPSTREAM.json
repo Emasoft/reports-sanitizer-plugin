@@ -1,7 +1,7 @@
 {
   "source": "Emasoft/secrets-shield-core",
-  "tag": "v0.4.1",
-  "commit": "b25080608391eadb9486e09e26db2252c4ea5c76",
+  "tag": "v0.4.2",
+  "commit": "887f5a0674ea7b435d0a79a0507391716740417f",
   "files": {
     "LICENSE": "e0c3e47d1089ea209e135856ead263ecfe3d10a5187bd9db34194722c3038ade",
     "NOTICE": "d756210fa8822b922ac3883ed65c58ed54b4e9b2688bc3bd9243e88add6c240a",
@@ -12,7 +12,7 @@
     "core/home.ts": "390f9f7a7ff2a36ca216f5f9e109a3fc5a30e66deff9ac401cacad6ce760ff00",
     "core/known.ts": "0ddb2dccc43fb6f33359bb6604302c6a38d44dcd374029e7aac6de978b58a4b4",
     "core/marker.ts": "404373ce9fd2c505559a59613dbec05b3cb7918ba36ee04b44eda342b1c28f06",
-    "core/patterns.ts": "44bd6794763fd4234333c5138d11d71878c63e0ab83e00e08c78e7149e25b07d",
+    "core/patterns.ts": "cdea9cbc43ed371453201fdc1cb894ff45f10e7d747206450dc346e69bf25d6a",
     "core/pipeline.ts": "94244676749f15c2c82dd815436ba4ec3019d98ab7c1f425c62aecf65f173b79",
     "core/redact_bridge.ts": "3671322286160e4aaddba50d27fe7ff07aebc2c022da260dab6b7149bd39db56",
     "core/rows.ts": "254111cec7898cfa3211209a26b9bee46caf1bc9a56764a78de123d34b59eb62",
@@ -31,7 +31,7 @@
     "scan/restore.ts": "f88f64020df0f94f8d79894692ceceade9d437392b7b94d3813d12a48c934db0",
     "scan/scan.ts": "30051e0e13b6f30d7fc1a40f70a15d4abd292989a1e9afcdf2af99dad8e77d1c",
     "scan/vault.ts": "05556e18d21cac4e3ff08f9a5be37dbdabe2843d9c9a5461f0da7ed4f47b53b8",
-    "scan/version.ts": "dd48eeb160245ad35af7a24778307f6d19fb878afc074f389cb62edebe8e2063",
+    "scan/version.ts": "97b33b3648a8179d5eb17862e78c25e80b55d9894375a77a4df292158f1353e0",
     "scan/worker.ts": "0a8d262472fe4ef18744f17054fe9a3400ffab744c442a3cf28aa9589c2d9928",
     "scan/writeguard.ts": "269b2a4451f1302a3926a86d4a51ec3ac33ac4eaf0d7d1d47de31dbfd9212013"
   }
