@@ -16,6 +16,7 @@ text lines (counts and kinds only, never a value or a position); it is not print
 from __future__ import annotations
 
 import argparse
+import errno
 import getpass
 import json
 import os
@@ -100,6 +101,16 @@ URL_SCHEME_CHAR = re.compile(r"[A-Za-z0-9+.-]")
 URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
+# A detected host name with a domain. WHY no space: the macOS computer name is free text, and a dot in it starts no domain.
+QUALIFIED_HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
+# A label of digits only, or an address written with dashes (192-168-1-5).
+ADDRESS_PART = re.compile(r"[\d-]+")
+# WHY these are not hidden as a first label: they are ordinary words of a report, and the full name is hidden anyway.
+GENERIC_HOSTS = {
+    "admin", "build", "builder", "computer", "debian", "desktop", "docker", "gateway", "laptop", "linux", "localhost", "mac-mini",
+    "macbook", "macbook-air", "macbook-pro", "machine", "macmini", "master", "proxy", "router", "runner", "server", "ubuntu", "windows",
+    "worker", "workstation",
+}
 
 BRIDGE = Path(__file__).resolve().parent / "shield_bridge.ts"
 SHIELD_MARK = re.compile(r"\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]")
@@ -218,7 +229,12 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
                 if res.returncode == 0 and res.stdout.strip():
                     names.append(res.stdout.strip())
         for n in names:
-            hosts.add(n.removesuffix(".local"))
+            name = n.removesuffix(".local")
+            hosts.add(name)
+            # WHY the first label too: prompts and logs show the short name of a machine, which the full name does not match.
+            label = name.partition(".")[0]
+            if QUALIFIED_HOST.fullmatch(name) and len(label) >= 5 and label.lower() not in GENERIC_HOSTS and not ADDRESS_PART.fullmatch(label):
+                hosts.add(label)
     ex = list(extra)
     ex += [t for t in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(",")]
 
@@ -529,35 +545,69 @@ def apply_rules_outside_markers(
     return "".join(out) + tail, counts
 
 
-def collect(paths: list[Path]) -> tuple[list[Path], list[OSError]]:
-    files: list[Path] = []
-    walk_errors: list[OSError] = []
-    for p in paths:
-        if p.is_symlink():
-            files.append(p)
+SKIP_GIT = ".git"
+SKIP_SYMLINK = "symbolic link"
+SKIP_NOT_REGULAR = "missing or not a regular file"
+
+
+class Collected(NamedTuple):
+    """What the PATHs hold: the files to read, the folders that could not be read, the entries left out with the reason, and the numbers of the
+    PATHs (from 1) that are symbolic links themselves."""
+
+    files: list[Path]
+    walk_errors: list[OSError]
+    skipped: list[tuple[Path, str]]
+    linked: list[int]
+
+
+def collect(paths: list[Path]) -> Collected:
+    found = Collected([], [], [], [])
+    for number, p in enumerate(paths, start=1):
+        # WHY abspath: "." inside a .git folder has no name of its own.
+        if os.path.basename(os.path.abspath(p)) == ".git":
+            found.skipped.append((p, SKIP_GIT))
+        elif p.is_symlink():
+            # WHY not a skip: the user asked for this PATH, and a run that read nothing of it must not end as clean.
+            found.linked.append(number)
         elif p.is_dir():
             # os.walk drops every walk error silently by default: an unreadable directory vanished from the list and --scan exited 0
             # having read nothing in it (fail open). onerror hands each error to main, which counts it as a file error.
-            for dirpath, dirnames, filenames in os.walk(p, followlinks=False, onerror=walk_errors.append):
+            for dirpath, dirnames, filenames in os.walk(p, followlinks=False, onerror=found.walk_errors.append):
+                folder = Path(dirpath)
+                # WHY files too: in a worktree or a submodule .git is a file, and rewriting its path breaks the checkout.
+                found.skipped.extend((folder / name, SKIP_GIT) for name in [*dirnames, *filenames] if name == ".git")
                 dirnames[:] = [d for d in dirnames if d != ".git"]
-                files += [Path(dirpath) / f for f in filenames]
+                found.skipped.extend((folder / d, SKIP_SYMLINK) for d in dirnames if os.path.islink(folder / d))
+                found.files.extend(folder / f for f in filenames if f != ".git")
         else:
-            files.append(p)
-    return files, walk_errors
+            found.files.append(p)
+    return found
 
 
-def write_atomic(path: Path, data: bytes) -> None:
+def require_unchanged(path: Path, read_stat: os.stat_result) -> os.stat_result:
+    """Raise when the file is no longer the one that was read (read_stat, from its open descriptor); return its present stat."""
+    now = path.lstat()
+    if any(getattr(now, field) != getattr(read_stat, field) for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns")):
+        raise OSError(errno.EBUSY, "the file changed while it was read; it was left as it is")
+    return now
+
+
+def write_atomic(path: Path, data: bytes, read_stat: os.stat_result) -> int:
+    """Replace the file that was read (read_stat, from its open descriptor); return how many hard links it had."""
     mode = path.stat().st_mode & 0o7777
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".sanitize-")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.chmod(tmp, mode)
+        # WHY compared here, as late as possible: text another program wrote after the read would be lost under the replace.
+        now = require_unchanged(path, read_stat)
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
+    return now.st_nlink
 
 
 def exit_status(proc: subprocess.Popen[str]) -> int | None:
@@ -587,16 +637,20 @@ class Shield:
             # stderr goes to DEVNULL on purpose: bun's stderr text can quote the text being scanned (a parse error prints its source
             # line), so copying it into a ShieldError message would print a value, which this tool promises never to do. Messages
             # carry bun's exit status instead.
-            # ubs:ignore -- Shield.close() stops and waits on this process; run_stdin and main both call it in a finally
-            self._proc = subprocess.Popen(
-                [self._bun, "run", str(BRIDGE)],
-                cwd=BRIDGE.parent,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
-            )
+            try:
+                # ubs:ignore -- Shield.close() stops and waits on this process; run_stdin and main both call it in a finally
+                self._proc = subprocess.Popen(
+                    [self._bun, "run", str(BRIDGE)],
+                    cwd=BRIDGE.parent,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                )
+            except OSError as e:
+                # WHY not left as an OSError: main counts one as an error of the file it was reading, and goes on without a shield.
+                raise ShieldError(f"cannot start bun ({type(e).__name__})") from None
         return self._proc
 
     def redact(self, text: str) -> tuple[str, dict[str, int]]:
@@ -617,14 +671,10 @@ class Shield:
         if proc.stdin is None or proc.stdout is None:
             raise RuntimeError("bun bridge started without stdin/stdout pipes")
         payload = json.dumps(request) + "\n"
-        try:
-            proc.stdin.write(payload)
-            proc.stdin.flush()
-        except OSError as e:
-            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {exit_status(proc)})") from None
         # WHY a deadline: a hung child must stop the run with an error, never wait forever (same rule as GIT_TIMEOUT_S). The timer kills the
         # child, which ends readline with an empty line; the Event tells that case apart (Timer.finished is also set by cancel()).
         # Hardening: no stall has been observed.
+        # WHY it starts before the write: a child that does not read blocks a payload larger than the pipe; the kill ends that write with an OSError.
         deadline = BRIDGE_TIMEOUT_BASE_S + len(payload) / BRIDGE_BYTES_PER_S
         expired = threading.Event()
 
@@ -635,7 +685,13 @@ class Shield:
         timer = threading.Timer(deadline, on_deadline)
         timer.start()
         try:
+            proc.stdin.write(payload)
+            proc.stdin.flush()
             line = proc.stdout.readline()
+        except OSError as e:
+            if expired.is_set():
+                raise ShieldError(f"the shield process did not answer within {deadline:.0f} s") from None
+            raise ShieldError(f"cannot write to the shield process ({type(e).__name__}, exit status {exit_status(proc)})") from None
         finally:
             timer.cancel()
         if not line:
@@ -683,7 +739,12 @@ class Shield:
 INVISIBLE_RANGES = ((0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x2069), (0xE0000, 0xE007F))
 # The third alternative is any ESC sequence that is not CSI or OSC: optional intermediates, then one final byte, so ESC 7
 # and ESC 8 (save and restore cursor) and ESC c (reset) are removed whole, not left behind as a visible escape plus a digit.
-ANSI_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]|\x9b[0-?]*[ -/]*[@-~]")
+# WHY an OSC body stops at a line break: a stray ESC ] with no end on its line removed every line up to the next bell or escape. With no end it is not
+# a sequence, and the third alternative must not take its two characters either, so the control-character step shows the escape.
+# DCS, APC, PM and SOS have no body here: only their two-character start is removed and the text after it stays.
+ANSI_SEQUENCE = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n\r\x0b\x0c\x85\u2028\u2029]*(?:\x07|\x1b\\)|\x1b(?!\])[ -/]*[0-~]|\x9b[0-?]*[ -/]*[@-~]"
+)
 CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in INVISIBLE_RANGES) + "]")
 
 
@@ -1044,6 +1105,12 @@ def main(argv: list[str] | None = None) -> int:
         targets = [Path(top) / "reports"]
     # WHY a position and not the text once extra terms were given: a mistyped command can put a private term in the place of a PATH.
     has_terms = bool(args.extra) or any(entry.strip() for entry in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(","))
+
+    def target_name(number: int) -> str:
+        if has_terms:
+            return f"PATH number {number}" if args.paths else "the reports folder of this git repository"
+        return str(targets[number - 1])
+
     for number, t in enumerate(targets, start=1):
         # WHY the except: a name that is too long or a folder that cannot be searched raises here, and the traceback would print the PATH, which can be a term.
         try:
@@ -1051,16 +1118,13 @@ def main(argv: list[str] | None = None) -> int:
         except OSError:
             problem = "cannot read the file or directory"
         if problem:
-            shown = str(t)
-            if has_terms:
-                shown = f"PATH number {number}" if args.paths else "the reports folder of this git repository"
-            ap.error(f"{problem}: {shown}")
+            ap.error(f"{problem}: {target_name(number)}")
 
     preflight_files = None
     if extra_file_stats and not args.stdin:
         preflight_files = collect(targets)
         # Check every candidate before processing the first; inode comparison catches hardlinks.
-        for candidate in preflight_files[0]:
+        for candidate in preflight_files.files:
             try:
                 candidate_stat = candidate.stat(follow_symlinks=False)
             except OSError:
@@ -1081,56 +1145,73 @@ def main(argv: list[str] | None = None) -> int:
     if args.stdin:
         return run_stdin(args, mode, groups, terms, bun, file_terms=file_terms)
     rules = build_rules(terms, groups, file_terms=file_terms)
-    changed = skipped = errors = total = 0
+    changed = errors = total = 0
     file_records: list[dict[str, object]] = []
+    skip_records: list[dict[str, str]] = []
+    extra_rules = [rule for rule in rules.post if rule[0] == "extra"]
+
+    def skip(entry: Path, reason: str) -> None:
+        # WHY the extra terms are hidden here: these lines name files that no output named before, and a file name can hold a private term.
+        # WHY never the original name: a term inside a terminal code is removed with the code, so no rule matches and only the original still holds it.
+        shown = apply_rules(neutralize_controls(str(entry))[0], extra_rules)[0]
+        skip_records.append({"path": shown, "reason": reason})
+        print(f"{shown}: skipped: {reason}", file=sys.stderr)
+
     shield = Shield(bun)
     # Keep the parked Core nonce shorter than a UUID: the no-extra post path still scans these placeholders.
     nonce = secrets.token_hex(6)
 
     try:
         rules = add_leftovers(rules, terms[2], shield, nonce, file_terms=file_terms)
-        files, walk_errors = preflight_files if preflight_files is not None else collect(targets)
-        for err in walk_errors:
+        found = preflight_files if preflight_files is not None else collect(targets)
+        for err in found.walk_errors:
             errors += 1
             print(f"{neutralize_controls(str(err.filename))[0]}: error: {err.strerror or type(err).__name__}", file=sys.stderr)
-        for f in files:
+        for number in found.linked:
+            errors += 1
+            print(f"{neutralize_controls(target_name(number))[0]}: error: symbolic link, not followed", file=sys.stderr)
+        for entry_path, reason in found.skipped:
+            skip(entry_path, reason)
+        for f in found.files:
             try:
-                if f.is_symlink() or not f.is_file():
-                    skipped += 1
+                if f.is_symlink():
+                    skip(f, SKIP_SYMLINK)
                     continue
-                if not extra_file_stats:
-                    raw = f.read_bytes()
-                else:
-                    # Check the descriptor we read, not only the path seen by preflight.
-                    # This does not pin the destination of the later write_atomic call.
-                    fd = os.open(f, read_flags | getattr(os, "O_NOFOLLOW", 0))
-                    try:
-                        opened_stat = os.fstat(fd)
-                        if not stat.S_ISREG(opened_stat.st_mode):
-                            skipped += 1
-                            continue
-                        if any(os.path.samestat(terms_stat, opened_stat) for terms_stat in extra_file_stats):
-                            # Unlike preflight, this can happen after some reports were processed.
-                            errors += 1
-                            print("<report>: error: --extra-file: terms file overlaps report inputs", file=sys.stderr)
-                            continue
-                        with os.fdopen(fd, "rb", closefd=False) as report_stream:
-                            raw = report_stream.read()
-                    finally:
-                        os.close(fd)
+                if not f.is_file():
+                    skip(f, SKIP_NOT_REGULAR)
+                    continue
+                # Check the descriptor we read, not only the path seen by preflight.
+                # This does not pin the destination of the later write_atomic call, which compares the path with opened_stat again.
+                fd = os.open(f, read_flags | getattr(os, "O_NOFOLLOW", 0))
+                try:
+                    # WHY before the read: text added while the file is read then shows as a difference too.
+                    opened_stat = os.fstat(fd)
+                    if not stat.S_ISREG(opened_stat.st_mode):
+                        skip(f, SKIP_NOT_REGULAR)
+                        continue
+                    if any(os.path.samestat(terms_stat, opened_stat) for terms_stat in extra_file_stats):
+                        # Unlike preflight, this can happen after some reports were processed.
+                        errors += 1
+                        print("<report>: error: --extra-file: terms file overlaps report inputs", file=sys.stderr)
+                        continue
+                    with os.fdopen(fd, "rb", closefd=False) as report_stream:
+                        raw = report_stream.read()
+                finally:
+                    os.close(fd)
                 if b"\0" in raw[:NUL_PROBE]:
-                    skipped += 1
+                    skip(f, "binary")
                     continue
                 try:
                     text = raw.decode("utf-8")
                 except UnicodeDecodeError:
-                    skipped += 1
+                    skip(f, "not UTF-8")
                     continue
                 new_text, counts = sanitize_text(text, rules, shield, nonce, file_terms=file_terms)
+                # WHY here too, in every mode: text added to a clean report during the run was never read, so the file must not count as clean.
+                require_unchanged(f, opened_stat)
                 if new_text == text:
                     continue
-                if mode == "write":
-                    write_atomic(f, new_text.encode("utf-8"))
+                links = write_atomic(f, new_text.encode("utf-8"), opened_stat) if mode == "write" else 1
                 n = sum(counts.values())
                 total += n
                 changed += 1
@@ -1138,6 +1219,10 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.json:
                     kind_list = ", ".join(sorted(counts))
                     print(f"{neutralize_controls(str(f))[0]}: {n} replacements ({kind_list})")
+                if links > 1:
+                    # WHY an error after a good write: the replace gave this name a new file, so the old text lives on under the other name.
+                    errors += 1
+                    print(f"{neutralize_controls(str(f))[0]}: error: the file had another hard link, whose name still holds the old text", file=sys.stderr)
             except OSError as e:
                 errors += 1
                 # WHY the name is neutralized: a file name can carry ESC, bidi or control characters that would reach the terminal.
@@ -1158,9 +1243,14 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         shield.close()
 
+    skipped = len(skip_records)
     if args.json:
         summary = {"changed": changed, "replacements": total, "skipped": skipped, "errors": errors}
-        print(json.dumps({"mode": mode, "files": file_records, "summary": summary}))
+        document: dict[str, object] = {"mode": mode, "files": file_records, "summary": summary}
+        # WHY only when something was skipped: a run that read every file keeps the document its callers already know.
+        if skip_records:
+            document["skipped"] = skip_records
+        print(json.dumps(document))
     else:
         verb = "changed" if mode == "write" else "would change"
         print(f"summary: {verb} {changed} files, {total} replacements, {skipped} skipped, {errors} errors")
