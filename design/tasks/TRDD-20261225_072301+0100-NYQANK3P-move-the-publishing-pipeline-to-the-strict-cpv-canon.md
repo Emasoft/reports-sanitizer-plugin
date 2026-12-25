@@ -4,7 +4,7 @@ title: Move the publishing pipeline to the strict CPV canon
 column: blocked
 status: tasked
 created: 2026-12-25T07:23:01+0100
-updated: 2026-12-25T07:34:39+0100
+updated: 2026-12-25T07:42:32+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -17,7 +17,7 @@ approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-25T07:23:01+0100
 blocked-by: [gh:Emasoft/claude-plugins-validation#400, gh:Emasoft/secrets-shield-core#28]
 pre-block-column: dev
-blocker-probe: gh issue view 400 --repo Emasoft/claude-plugins-validation --json state --jq .state
+blocker-probe: gh api graphql -f query='{a:repository(owner:"Emasoft",name:"claude-plugins-validation"){issue(number:400){state}} b:repository(owner:"Emasoft",name:"secrets-shield-core"){issue(number:28){state}}}' --jq '[.data[].issue.state]|unique|join("+")'
 blocker-holds-if: not-match:^CLOSED$
 implementation-commits: [7f17689]
 ---
