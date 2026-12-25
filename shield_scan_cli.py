@@ -74,6 +74,11 @@ def anchor_args(args: list[str], caller_cwd: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    # WHY here and not in scan.ts: anchor_args joins the caller folder with "", so scan.ts would receive the caller folder and, with
+    # --redact, rewrite it (issue #9). No option of scan.ts accepts an empty value, so any empty argument is an error.
+    if "" in args:
+        print("shield-scan: an argument is empty (an unset shell variable?); pass . for the current folder", file=sys.stderr)
+        return 2
     # WHY a separate exit 2 for a missing scan.ts: exit 4 says "install bun", and telling that to someone whose copy of the repo is broken sends them the wrong way.
     if not SCAN.is_file():
         print(f"shield-scan: the scanner is missing: {SCAN}", file=sys.stderr)
