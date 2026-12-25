@@ -4,7 +4,7 @@ title: Move the tracked reports back from docs/reports to reports
 column: human_review
 status: tasked
 created: 2026-12-24T11:37:42+0100
-updated: 2026-12-25T00:48:55+0100
+updated: 2026-12-25T01:12:34+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -15,6 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-24T11:37:42+0100
+implementation-commits: [1d6ffca808246fadf9fa573b2826a86e17eca5f9, 797898176be2b3d71df02abd259773da765ce226]
 ---
 
 # Move the tracked reports back from docs/reports to reports

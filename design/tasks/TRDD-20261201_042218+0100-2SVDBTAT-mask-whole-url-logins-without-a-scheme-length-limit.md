@@ -1,10 +1,10 @@
 ---
 trdd-id: 2SVDBTAT
 title: Mask whole URL logins without a scheme length limit
-column: backburner
+column: human_review
 status: tasked
 created: 2026-12-01T04:22:18+0100
-updated: 2026-12-01T08:38:54+0100
+updated: 2026-12-25T01:12:40+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -25,6 +25,7 @@ One synthetic report probe retained username after password masking. Preserve ex
 ## Approval log
 
 - 2026-12-01T04:22:18+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T01:12:40+0100 — column → human_review by main-agent@report-sanitizer. Finished in PR 7; waits for the owner to approve the merge.
 
 ## Implementation evidence
 

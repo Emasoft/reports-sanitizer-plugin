@@ -1,10 +1,10 @@
 ---
 trdd-id: 3CT5ATK4
 title: Make confirmed credential examples inert
-column: backburner
+column: human_review
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-01T08:38:42+0100
+updated: 2026-12-25T01:12:43+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: security
@@ -24,6 +24,7 @@ Pinned strict CPV and unchanged secret gate; confirm native skillaudit; record s
 ## Approval log
 
 - 2026-12-01T04:22:17+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T01:12:43+0100 — column → human_review by main-agent@report-sanitizer. Finished in PR 7; waits for the owner to approve the merge.
 
 ## Implementation evidence
 

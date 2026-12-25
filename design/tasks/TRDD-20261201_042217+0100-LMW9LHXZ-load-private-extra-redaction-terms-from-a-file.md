@@ -1,10 +1,10 @@
 ---
 trdd-id: LMW9LHXZ
 title: Load private extra redaction terms from a file
-column: backburner
+column: human_review
 status: tasked
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-25T00:14:03+0100
+updated: 2026-12-25T01:12:37+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -25,6 +25,7 @@ Plugin #6. Optional UTF-8 --extra-file, one literal term per line, precedence an
 ## Approval log
 
 - 2026-12-01T04:22:17+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T01:12:37+0100 — column → human_review by main-agent@report-sanitizer. Finished in PR 7; waits for the owner to approve the merge.
 
 ## Implementation evidence
 
