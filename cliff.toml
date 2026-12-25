@@ -36,7 +36,7 @@ conventional_commits = true
 filter_unconventional = true
 split_commits = false
 commit_preprocessors = [
-  { pattern = '\((\w+\s)?#([0-9]+)\)', replace = "([#${2}](https://github.com/Emasoft/reports-sanitizer/issues/${2}))" },
+  { pattern = '\((\w+\s)?#([0-9]+)\)', replace = "([#${2}](https://github.com/Emasoft/reports-sanitizer-plugin/issues/${2}))" },
   { pattern = '\s+$', replace = "" },
 ]
 commit_parsers = [
@@ -49,6 +49,7 @@ commit_parsers = [
   { message = "^test", group = "Testing" },
   { message = "^chore\\(release\\)", skip = true },
   { message = "^release", skip = true },
+  { message = "^chore: bump version to [0-9]", skip = true },
   { message = "^chore\\(deps\\)", skip = true },
   { message = "^chore\\(pr\\)", skip = true },
   { message = "^chore\\(pull\\)", skip = true },

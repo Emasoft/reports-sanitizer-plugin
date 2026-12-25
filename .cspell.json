@@ -554,7 +554,19 @@
     "fixturehost",
     "TRUNCATEDBODY",
     "SECONDBODY",
-    "extr"
+    "extr",
+    "audit",
+    "canon",
+    "docstrings",
+    "gitlinks",
+    "nfkq",
+    "pushurl",
+    "retarget",
+    "submod",
+    "submods",
+    "subshell",
+    "symref",
+    "unconfigured"
   ],
   "overrides": [
     {
