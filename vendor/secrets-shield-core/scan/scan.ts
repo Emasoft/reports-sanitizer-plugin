@@ -1,8 +1,8 @@
 // secrets-shield scan, increment 1a (TRDD-BAQB9SYO; redact mode, increment 3 step 3a-2): scans a project folder for secrets with the shield core and writes one JSON line per finding; with --redact it also replaces each secret in the files with a marker and keeps the value in the vault (vault.ts).
 // Run, from the Core root: bun run scan/scan.ts [options] [root]
-// Options: --all (gitignored and hidden files too, plus each repo .git/config) · --passes secrets,cards (default; email and home are opt-in; with --redact the home pass rewrites paths to ~ and is not restorable) · --jobs N · --out PATH · --max-file-mb N (64) · --max-large-mb N (1024, at least --max-file-mb; with --redact only) · --file-timeout-base S (30) · --file-timeout-per-mb S (5) · --redact · --min-age-minutes N (10; with --redact a file modified within N minutes is not written).
+// Options: --all (gitignored files too, hidden ones included, plus each repo .git/config; hidden files git does not ignore are scanned without it) · --passes secrets,cards (default; email and home are opt-in; with --redact the home pass rewrites paths to ~ and is not restorable) · --jobs N · --out PATH · --max-file-mb N (64) · --max-large-mb N (1024, at least --max-file-mb; with --redact only) · --file-timeout-base S (30) · --file-timeout-per-mb S (5) · --redact · --min-age-minutes N (10; with --redact a file modified within N minutes is not written).
 // Records (never a matched value or any text of a scanned file): {"type":"finding","path","kind","line"|null,"count"} · {"type":"skip","path","reason"} · with --redact {"type":"residual","path","kind","count"} (what the passes still find between the markers of a file that was written) · {"type":"summary",...} last.
-// Exit: 0 complete with no findings (with --redact: complete and every finding redacted, no residual) · 1 complete with findings (with --redact: findings_not_redacted or residual above 0) · 3 incomplete (a timeout, read-error, crash, git-error or unreadable-dir skip) · 2 usage or fatal error (with --redact also a vault failure).
+// Exit: 0 complete with no findings (with --redact: complete, nothing but home paths left unredacted, no residual) · 1 complete with findings (with --redact: findings_not_redacted or residual above 0; home hits are not in that count) · 3 incomplete (a timeout, read-error, crash, git-error or unreadable-dir skip) · 2 usage or fatal error (with --redact also a vault failure).
 // A .jsonl or .ndjson file is read JSON-aware in both modes (jsonl.ts, spec R6). The summary holds jsonl_lines_not_json, the number of non-blank lines of those files that are not JSON (they are read as text). A finding of kind json-unredactable is a JSON line the shield could not hide without breaking it; with --redact the file is then skipped as json-broken, as it is when the rewrite would leave a line that parsed before unparseable.
 // With --redact the worker sweeps the plan for copies of each redacted value that no pass matched, and runs the passes again over the text between the markers of the new file (redact.ts: sweepPlan, residualHits); while that re-scan finds something it runs another round (at most 3, summary rounds_used_max) and writes once after the last one. The summary then says residual_check "run" and holds the residual total of what is still found after the last round. A residual hit does not stop the write (the restore check passed); it makes the run exit 1.
 // With --redact a text file over --max-file-mb and up to --max-large-mb goes to the large lane (one such file at a time, one dedicated worker; summary large_lane_files); a text file over --max-large-mb is neither scanned nor redacted: a skip record not-scanned-too-large, counted in files_not_scanned, and the run is incomplete (exit 3). A binary file over --max-file-mb stays an ordinary binary skip. The home pass with --redact runs last on the final text and its rewrites are neither vaulted nor restorable (summary home_rewrites); home hits are findings of kind home and never count as findings_not_redacted.
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { isPass, PASS_ORDER, type Pass } from '../core/pipeline.ts'
 import { findGitTop, newStats, noteSkip, SKIP_REASONS, walkFiles, type FileItem, type SetStats, type SkipReason } from './fileset.ts'
 import { HOME_KIND, WRITE_SKIP_REASONS, type RedactJob, type RedactReply, type WriteSkipReason } from './redact.ts'
+import { VERSION } from './version.ts'
 
 const MB = 1048576
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -173,14 +174,17 @@ function coreSha256(): string {
 }
 
 function pluginVersion(): string {
-  // WHY the environment variable is read first: a copy of scan.ts vendored byte-identical into another repo has no .claude-plugin/plugin.json under its PLUGIN_ROOT, so the manifest read alone exits 2 on every scan; that caller sets SHIELD_SCAN_VERSION instead. The value goes verbatim into the summary JSON, so a set value that is empty, longer than 64 characters, or contains whitespace or a control character fails fast, with no fallback to plugin.json.
+  // WHY the environment variable is read first: a caller that vendors these sources may need the summary to carry its own version. The value goes verbatim into the summary JSON, so a set value that is empty, longer than 64 characters, or contains whitespace or a control character fails fast, with no fallback.
   // WHY the name has no SECRET in it: the CPV skillaudit rule CRED_ENV_READ matches env names that contain SECRET, so the former name SECRETS_SHIELD_SCAN_VERSION blocked the publish gate although this is a plain version string.
   const override = process.env.SHIELD_SCAN_VERSION
   if (override !== undefined) {
     if (override === '' || override.length > 64 || /[\s\p{Cc}]/u.test(override)) throw new ScanError('SHIELD_SCAN_VERSION is set but empty or malformed')
     return override
   }
-  const version = (JSON.parse(readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8')) as { version?: unknown }).version
+  const manifest = join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json')
+  // A copy of these sources has no plugin manifest, so it reports the version it was released as. A manifest that exists and cannot be read still fails.
+  if (!existsSync(manifest)) return VERSION
+  const version = (JSON.parse(readFileSync(manifest, 'utf8')) as { version?: unknown }).version
   if (typeof version !== 'string') throw new ScanError('plugin.json holds no version')
   return version
 }
