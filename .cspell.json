@@ -60,6 +60,7 @@
     "elif",
     "emasoft",
     "endfor",
+    "errno",
     "esac",
     "esbuild",
     "eslint",
