@@ -84,6 +84,21 @@ def test_no_bun_on_path_exits_4(tmp_path: Path) -> None:
     assert "shield-scan: bun is required" in res.stderr
 
 
+@needs_bun
+@pytest.mark.parametrize("args", [["--redact", "--min-age-minutes", "0", ""], ["--out", "", "."], [""]])
+def test_an_empty_argument_exits_2_and_writes_nothing(tmp_path: Path, args: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty root or option value (an unset shell variable) exits 2 and is never read as the current folder."""
+    root = tree(tmp_path, f"stripe {SHIELD_ONLY} end\n")
+    monkeypatch.chdir(root)
+    # WHY a temp HOME: if the refusal regresses, the scan writes its findings file under HOME, which must not be the real one.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    res = run(*args)
+    assert res.returncode == 2, res.stdout
+    assert res.stdout == ""
+    assert "shield-scan: an argument is empty" in res.stderr
+    assert (root / "report.md").read_text(encoding="utf-8") == f"stripe {SHIELD_ONLY} end\n"
+
+
 def test_a_copy_without_scan_ts_exits_2(tmp_path: Path) -> None:
     """A copy of the wrapper with no vendor/secrets-shield-core/scan/scan.ts beside it exits 2 with its own message, not 4."""
     copy = tmp_path / "shield_scan_cli.py"

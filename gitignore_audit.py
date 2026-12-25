@@ -398,6 +398,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.expect is not None and args.apply is None:
         print("gitignore-audit: --expect needs --apply", file=sys.stderr)
         return 2
+    # WHY: an empty value (an unset shell variable) would silently mean the current folder, and --apply writes its .gitignore (issue #9).
+    if args.repo == "":
+        print("gitignore-audit: --repo is empty; pass . for the current folder", file=sys.stderr)
+        return 2
     try:
         repo = repo_toplevel(Path(args.repo) if args.repo else Path.cwd())
         candidates = build_candidates(repo, not args.no_secret_scan)
