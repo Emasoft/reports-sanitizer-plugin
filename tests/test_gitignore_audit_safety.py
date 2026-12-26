@@ -91,6 +91,19 @@ def test_a_tracked_file_ignored_by_another_pattern_is_reported(tmp_path: Path) -
     assert (repo / ".gitignore").read_text(encoding="utf-8") == "/.env\nnode_modules/\n"
 
 
+def test_a_tracked_file_ignored_by_a_subfolder_gitignore_is_reported(tmp_path: Path) -> None:
+    """A .gitignore in a subfolder covers the file too: a row with the untrack command, and no line in the root file."""
+    repo = make_repo(tmp_path, {"sub/.gitignore": "*.pem\n", "sub/a.pem": "1\n"})
+    git(repo, "add", "-f", "sub/.gitignore", "sub/a.pem")
+    listing = run(repo, "--no-secret-scan")
+    assert listing.returncode == 3, listing.stdout + listing.stderr
+    assert listing.stdout.count("already ignored but tracked") == 1
+    assert "rm --cached -- sub/a.pem" in listing.stdout
+    done = run(repo, "--no-secret-scan", "--apply", "all")
+    assert done.returncode == 0, done.stderr
+    assert not (repo / ".gitignore").exists()
+
+
 def test_a_tracked_file_ignored_only_for_this_user_still_gets_a_line(tmp_path: Path) -> None:
     """.git/info/exclude is not shared, so another clone does not ignore the file: the row offers the pattern."""
     repo = make_repo(tmp_path, {".env": "A=1\n"})
