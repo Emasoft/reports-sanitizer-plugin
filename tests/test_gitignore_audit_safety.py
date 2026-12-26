@@ -77,6 +77,46 @@ def test_tracked_file_already_ignored_is_reported(tmp_path: Path) -> None:
     assert (repo / ".gitignore").read_text(encoding="utf-8") == ".env\n*.log\n"
 
 
+def test_a_tracked_file_ignored_by_another_pattern_is_reported(tmp_path: Path) -> None:
+    """`/.env` covers the file as well as `.env` does: one row with the untrack command, and no second line in .gitignore."""
+    repo = make_repo(tmp_path, {".gitignore": "/.env\nnode_modules/\n", ".env": "A=1\n", "node_modules/a.log": "x\n"})
+    git(repo, "add", "-f", ".env", "node_modules/a.log")
+    listing = run(repo, "--no-secret-scan")
+    assert listing.returncode == 3, listing.stdout + listing.stderr
+    assert listing.stdout.count("already ignored but tracked") == 2
+    # WHY: the log file belongs to two classes, and two rows for one file would confuse the numbering.
+    assert listing.stdout.count("rm --cached -- node_modules/a.log") == 1
+    done = run(repo, "--no-secret-scan", "--apply", "all")
+    assert done.returncode == 0, done.stderr
+    assert (repo / ".gitignore").read_text(encoding="utf-8") == "/.env\nnode_modules/\n"
+
+
+def test_a_tracked_file_ignored_only_for_this_user_still_gets_a_line(tmp_path: Path) -> None:
+    """.git/info/exclude is not shared, so another clone does not ignore the file: the row offers the pattern."""
+    repo = make_repo(tmp_path, {".env": "A=1\n"})
+    git(repo, "add", "-f", ".env")
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "exclude").write_text(".env\n", encoding="utf-8")
+    listing = run(repo, "--no-secret-scan")
+    assert "already ignored but tracked" not in listing.stdout
+    done = run(repo, "--no-secret-scan", "--apply", "all")
+    assert done.returncode == 0, done.stderr
+    assert (repo / ".gitignore").read_text(encoding="utf-8") == ".env\n"
+
+
+def test_the_list_id_tells_an_ignored_row_from_a_row_that_adds_a_line(tmp_path: Path) -> None:
+    """When the covering line goes away after the listing, the same row would add a line: --expect refuses, nothing is written."""
+    repo = make_repo(tmp_path, {".gitignore": ".env\n", ".env": "A=1\n"})
+    git(repo, "add", "-f", ".env")
+    listing = run(repo, "--no-secret-scan")
+    assert "already ignored but tracked" in listing.stdout
+    shown_id = listing.stdout.split("list id: ")[1].split()[0]
+    (repo / ".gitignore").write_text("", encoding="utf-8")
+    done = run(repo, "--no-secret-scan", "--apply", "all", "--expect", shown_id)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert (repo / ".gitignore").read_text(encoding="utf-8") == ""
+
+
 # 3. the keep lines follow .env.*
 
 

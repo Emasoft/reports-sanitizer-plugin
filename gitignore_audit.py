@@ -282,7 +282,7 @@ def shown(text: str) -> str:
 
 def list_id(candidates: list[Candidate]) -> str:
     # WHY: --apply rebuilds the list from a fresh scan and maps the numbers onto it, so a changed repo could append the wrong patterns; the id lets --expect refuse that.
-    payload = json.dumps([[c.number, c.pattern, c.cls, sorted(c.paths)] for c in candidates])
+    payload = json.dumps([[c.number, c.pattern, c.cls, sorted(c.paths), c.ignored] for c in candidates])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
@@ -390,8 +390,10 @@ def build_candidates(repo: Path, secret_scan: bool) -> list[Candidate]:
     untracked = git_z(repo, "ls-files", "-z", "--others", "--exclude-standard")
     tracked_set = set(tracked)
     every = sorted(tracked_set | set(untracked))
-    # Tracked files that an exclude rule covers: git goes on tracking them, so the line in .gitignore protects nothing.
-    ignored = set(git_z(repo, "ls-files", "-z", "--cached", "--ignored", "--exclude-standard"))
+    # Tracked files that a .gitignore covers: git goes on tracking them, so the line protects nothing.
+    # WHY not --exclude-standard: it adds this user's own excludes, and another clone would still see a file that only those cover.
+    ignored = set(git_z(repo, "ls-files", "-z", "--cached", "--ignored", "--exclude-per-directory=.gitignore"))
+    reported: set[str] = set()
     lines = read_ignore_lines(repo / ".gitignore")
     candidates: list[Candidate] = []
     for rule in CLASS_TABLE:
@@ -399,15 +401,19 @@ def build_candidates(repo: Path, secret_scan: bool) -> list[Candidate]:
         wide = any_case(rule.pattern) if rule.kind == "file" else rule.pattern
         plain_present = pattern_present(rule.pattern, lines)
         wide_present = rule.kind == "file" and pattern_present(wide, lines)
-        if plain_present or wide_present:
-            covered = [p for p in paths if p in ignored]
-            if covered:
-                line = rule.pattern if plain_present else wide
-                candidates.append(Candidate(line, rule.cls, "already ignored but tracked", covered, covered, ignored=True))
-            if wide_present:
-                continue
+        # WHY whatever pattern covers them (`/.env`, a folder line): a second line would change nothing.
+        # WHY reported: a file of two classes would get two rows with the same command.
+        covered = [p for p in paths if p in ignored and p not in reported]
+        if covered:
+            reported.update(covered)
+            line = wide if wide_present and not plain_present else rule.pattern
+            candidates.append(Candidate(line, rule.cls, "already ignored but tracked", covered, covered, ignored=True))
+        paths = [p for p in paths if p not in ignored]
+        if wide_present:
+            continue
+        if plain_present:
             # WHY: the plain line does not ignore another letter case where file names are case-sensitive.
-            paths = [p for p in paths if p not in ignored and needs_any_case(rule, p)]
+            paths = [p for p in paths if needs_any_case(rule, p)]
         if not paths:
             continue
         line, also = rule.pattern, rule.also
