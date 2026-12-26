@@ -9,7 +9,7 @@ description: Audits the .gitignore of a git repo. Lists the files and folders gi
 
 `gitignore_audit.py` finds files that git does not ignore (tracked, and untracked-not-ignored) that belong to a private or generated class, plus untracked files in which the vendored secrets-shield scanner finds a secret. It prints one numbered row per pattern to add. The user chooses by number; nothing is written without an answer. It reads and writes only the `.gitignore` of the target repo and never touches the git index.
 
-The tool lists files that git does not ignore for you: an untracked file ignored only by your global excludes file or by `.git/info/exclude` is not listed, and another clone may still see it; a tracked one is listed, and its row adds a line for every clone.
+The tool lists files that git does not ignore for you: an untracked file ignored only by your global excludes file or by `.git/info/exclude` is not listed, and another clone may still see it; a tracked one that matches a class is listed, and its row adds a line for every clone.
 
 ## Prerequisites
 
