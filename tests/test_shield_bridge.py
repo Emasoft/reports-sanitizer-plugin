@@ -33,12 +33,16 @@ FAMILIES = {
 GITHUB = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run_script(script: Path, *args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, cwd=cwd, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(script), *FIXED_NAMES, *args], capture_output=True, text=True, cwd=cwd, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def run(*args: str, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

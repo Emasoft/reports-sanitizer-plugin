@@ -26,12 +26,16 @@ VALUES = (SHIELD_ONLY, PYTHON_ONLY, EXTRA_TERM)
 FINDING_TEXT = f"stripe {SHIELD_ONLY} mail {PYTHON_ONLY} project {EXTRA_TERM} end\n"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_clean_file_exits_0(tmp_path: Path) -> None:

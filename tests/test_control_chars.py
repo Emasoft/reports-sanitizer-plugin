@@ -27,11 +27,15 @@ ZWSP = chr(0x200B)  # zero-width space
 SHIELD_ONLY = "sk_" + "live_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str, stdin: bytes, cwd: Path) -> subprocess.CompletedProcess[bytes]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_ansi_sequences_are_removed() -> None:

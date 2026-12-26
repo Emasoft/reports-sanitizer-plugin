@@ -32,11 +32,15 @@ MARKER_TEXT = "".join(f"line {i}: {m} end\n" for i, m in enumerate(MARKERS))
 EMAIL = "dana.reyes" + "@" + "globex-mail" + ".io"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_markers_get_zero_replacements(tmp_path: Path) -> None:
@@ -70,7 +74,7 @@ def scan_email_findings(root: Path, passes: str) -> int:
     # WHY shutil.which: bandit B607 (CI Mega-Linter) flags a bare program name; a missing tool fails the test loudly.
     bun = shutil.which("bun")
     if bun is None:
-        pytest.fail("bun is not on PATH")
+        raise RuntimeError("bun is not on PATH")
     res = subprocess.run([bun, "run", str(SCAN), "--passes", passes, "--out", str(out), str(root)], capture_output=True, text=True, env=env, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode in (0, 1), res.stderr
     summary = json.loads(out.read_text(encoding="utf-8").splitlines()[-1])
