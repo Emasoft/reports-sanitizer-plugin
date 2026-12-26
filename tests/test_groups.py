@@ -363,7 +363,7 @@ def test_u_uuid_group_leaves_look_alikes_and_the_shield_marker(tmp_path: Path) -
     assert f.read_text(encoding="utf-8") == text
 
 
-GITHUB_TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+GITHUB_TOKEN = "ghp_" + "Ab1" * 12  # the shape of a token, plainly not a real one
 
 
 def test_v_uuid_group_leaves_parked_shield_markers_and_extra_terms(tmp_path: Path) -> None:
@@ -373,7 +373,8 @@ def test_v_uuid_group_leaves_parked_shield_markers_and_extra_terms(tmp_path: Pat
     res = run("--json", *IDENTITY, "--extra", UUID_LOWER[:8], "--group", "uuid", str(f))
     assert res.returncode == 0, res.stderr
     assert f.read_text(encoding="utf-8") == "token [REDACTED TOKEN] id [REDACTED UUID] end\n"
-    assert json.loads(res.stdout)["files"][0]["kinds"] == {"token": 1, "uuid": 1}
+    kinds = json.loads(res.stdout)["files"][0]["kinds"]
+    assert sorted(kinds.items()) == [("token", 1), ("uuid", 1)]
 
 
 def test_w_uuid_group_in_stdin_mode_and_a_longer_dashed_chain(tmp_path: Path) -> None:
