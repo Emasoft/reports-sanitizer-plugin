@@ -555,7 +555,10 @@
     "fixturehost",
     "TRUNCATEDBODY",
     "SECONDBODY",
-    "extr"
+    "extr",
+    "EBUSY",
+    "macbook",
+    "macmini"
   ],
   "overrides": [
     {
