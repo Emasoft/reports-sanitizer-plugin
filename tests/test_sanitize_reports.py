@@ -75,7 +75,9 @@ def run(
 def sanitize(tmp_path: Path, content: str, *args: str, env: dict[str, str] | None = None) -> str:
     f = tmp_path / "report.md"
     f.write_text(content, encoding="utf-8")
-    res = run(*args, str(f), env=env)
+    # WHY: with the detected names, an account or host called like a word of a fixture fails the test on that machine only.
+    identity = [part for flag, name in (("--user", SYNTH_USER), ("--host", HOST)) if flag not in args for part in (flag, name)]
+    res = run(*identity, *args, str(f), env=env)
     assert res.returncode == 0, res.stderr
     return f.read_text(encoding="utf-8")
 
@@ -370,7 +372,7 @@ def test_extra_file_rejects_overlapping_report_input(tmp_path: Path, selection: 
         selected = selected_dir / "alias.md"
         os.link(terms, selected)
 
-    result = run("--extra-file", str(terms), str(report), str(selected), cwd=tmp_path)
+    result = run("--extra-file", str(terms), *IDENTITY, str(report), str(selected), cwd=tmp_path)
 
     assert result.returncode == 2
     assert result.stdout == ""
@@ -389,7 +391,7 @@ def test_extra_file_rejects_terms_file_as_stdin(tmp_path: Path) -> None:
     terms.write_bytes(original)
 
     with terms.open("rb") as source:
-        result = run("--stdin", "--extra-file", str(terms), stdin=source.fileno())
+        result = run("--stdin", "--extra-file", str(terms), *IDENTITY, stdin=source.fileno())
 
     assert result.returncode == 2
     assert result.stdout == ""
@@ -897,10 +899,12 @@ def test_idempotent(tmp_path: Path) -> None:
     """A second run changes nothing."""
     f = tmp_path / "r.md"
     f.write_text(f"{HOME}/x {FAKE_SECRETS[0]} a@gmail.com password=hunter2hunter2 \"token\": \"abcdefgh12\" {USER}\n")
-    first = run(str(f))
+    with f.open("a", encoding="utf-8") as handle:
+        handle.write(f"by {SYNTH_USER}\n")
+    first = run(*IDENTITY, str(f))
     assert "1 files" in first.stdout
     snapshot = f.read_bytes()
-    second = run(str(f))
+    second = run(*IDENTITY, str(f))
     assert "changed 0 files" in second.stdout
     assert f.read_bytes() == snapshot
 
@@ -940,12 +944,12 @@ def test_mode_preserved(tmp_path: Path) -> None:
 def test_stdout_never_leaks(tmp_path: Path) -> None:
     """Neither stdout nor stderr contains any matched value."""
     f = tmp_path / "r.md"
-    f.write_text("\n".join(FAKE_SECRETS) + f"\n{HOME}/x a@gmail.com {USER}\n")
-    res = run(str(f))
+    f.write_text("\n".join(FAKE_SECRETS) + f"\n{HOME}/x a@gmail.com {SYNTH_USER}\n")
+    res = run(*IDENTITY, str(f))
     out = res.stdout + res.stderr
     for s in [*FAKE_SECRETS, "a@gmail.com", HOME]:
         assert s not in out
-    assert USER not in out.replace(str(tmp_path), "")
+    assert SYNTH_USER not in out.replace(str(tmp_path), "")
 
 
 def test_false_positives_untouched(tmp_path: Path) -> None:
@@ -953,7 +957,7 @@ def test_false_positives_untouched(tmp_path: Path) -> None:
     src = "tokens: 37,911\nversion 1.2.3 and v14.0.0\n/Users/Shared/x\nthe risk-assessment-of-things-in-general-use\nhttps://example.com/home/page\n"
     f = tmp_path / "r.md"
     f.write_text(src)
-    res = run(str(f))
+    res = run("--user", SYNTH_USER, "--host", HOST, str(f))
     assert f.read_text() == src
     assert "changed 0 files" in res.stdout
 
@@ -999,7 +1003,7 @@ def test_default_path_is_git_reports(tmp_path: Path) -> None:
     (tmp_path / "reports").mkdir()
     f = tmp_path / "reports" / "r.md"
     f.write_text(f"/opt/proj/a {HOME}/b\n")
-    res = run(cwd=tmp_path)
+    res = run(*IDENTITY, cwd=tmp_path)
     assert res.returncode == 0, res.stderr
     assert f.read_text() == "/opt/proj/a ~/b\n"
 

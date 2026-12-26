@@ -22,11 +22,15 @@ CARD = "4" + "111" + " 1111" + " 1111" + " 1111"  # Luhn-valid, Visa prefix, 16 
 FINDING_TEXT = f"stripe {SHIELD_ONLY} mail {PYTHON_ONLY} end\n"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str, stdin: bytes, cwd: Path | None = None) -> subprocess.CompletedProcess[bytes]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_write_mode_redacts_stdout_and_reports_on_stderr(tmp_path: Path) -> None:
