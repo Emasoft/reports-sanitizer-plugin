@@ -558,7 +558,10 @@
     "extr",
     "EBUSY",
     "macbook",
-    "macmini"
+    "macmini",
+    "nohup",
+    "preexec",
+    "signum"
   ],
   "overrides": [
     {

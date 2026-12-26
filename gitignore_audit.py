@@ -11,12 +11,14 @@ Candidates are files git does not ignore (tracked, and untracked-not-ignored) th
 plus untracked files in which the vendored secrets-shield scanner finds a secret (exact-path patterns; only the path and the kind are shown).
 SELECTION: `all`, numbers and ranges to include (`1,3,5-7`), or one `!` followed by numbers and ranges to leave out (`--apply '!2,4'` = every row but 2 and 4). Always quote it: an unquoted `!` is history expansion in an interactive zsh or bash.
 Only the .gitignore of the target repo is written, and the git index is never touched: for tracked matches the
-`git rm --cached -- <path>` lines are printed for the caller to run.
+`git -C <top level> rm --cached -- <path>` lines are printed for the caller to run. A tracked file that .gitignore already covers gets its own row with that line.
+A run ended by SIGINT, SIGTERM or SIGHUP removes its temp copies, ends the scanner and exits 128 plus the signal number.
 Exit codes: 0 nothing to add (or --apply done), 1 git or file error, 2 usage error, 3 candidates exist (list mode)."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import hashlib
 import json
@@ -24,10 +26,13 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
+import string
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +50,51 @@ BINARY_PROBE_BYTES = 8192
 
 # scan.ts exit codes the caller handles (shield_scan_cli.py passes them through; 4 is the wrapper: bun is not on PATH).
 SCAN_COMPLETE_CLEAN, SCAN_FINDINGS, SCAN_INCOMPLETE, SCAN_NO_BUN = 0, 1, 3, 4
+
+# WHY these three: by default they end a run without running `finally`, which left the temp copies of untracked files and a running scanner.
+# WHY getattr: Windows has no SIGHUP, and naming it would end the tool at import there.
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
+
+# Stop signals that arrived inside _hold_stops; None outside it.
+_held: list[int] | None = None
+
+
+class Stopped(BaseException):
+    """A stop signal arrived. BaseException, so no `except Exception` on the way out swallows it."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _stop(signum: int, _frame: object) -> None:
+    if _held is not None:
+        _held.append(signum)
+        return
+    # WHY the later ones are ignored: a second Ctrl-C would cut the cleanup short.
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+    raise Stopped(signum)
+
+
+@contextlib.contextmanager
+def _hold_stops() -> Iterator[None]:
+    """Delay a stop signal until the block is done: a start or a removal cut in the middle leaves a process or files behind."""
+    global _held
+    outer, _held = _held, []
+    try:
+        yield
+    finally:
+        got, _held = _held, outer
+        if got:
+            _stop(got[0], None)
+
+
+def _catch_stops() -> None:
+    for number in STOP_SIGNALS:
+        # WHY: a signal the caller set to be ignored (nohup) stays ignored.
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, _stop)
 
 
 class AuditError(Exception):
@@ -113,6 +163,7 @@ class Candidate:
     tracked_paths: list[str]
     also: tuple[str, ...] = ()
     number: int = 0
+    ignored: bool = False  # tracked although .gitignore covers it: --apply adds no line for this row
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -126,12 +177,37 @@ class Candidate:
         }
 
 
+# WHY ASCII only: the letter classes of any_case fold A-Z and nothing else, and the match must not list what the line cannot ignore.
+ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _fold(text: str) -> str:
+    return text.translate(ASCII_LOWER)
+
+
 def rule_matches(rule: Rule, path: str) -> bool:
     parts = path.split("/")
     if rule.kind == "dir":
         return any(fnmatch.fnmatchcase(part, rule.glob) for part in parts[:-1])
-    name = parts[-1]
-    return fnmatch.fnmatchcase(name, rule.glob) and not any(fnmatch.fnmatchcase(name, ex) for ex in rule.except_globs)
+    name = _fold(parts[-1])
+    return fnmatch.fnmatchcase(name, _fold(rule.glob)) and not any(fnmatch.fnmatchcase(name, _fold(ex)) for ex in rule.except_globs)
+
+
+def any_case(pattern: str) -> str:
+    """The .gitignore line that matches pattern in every letter case, also where file names are case-sensitive."""
+    return re.sub("[A-Za-z]", lambda m: f"[{m.group().lower()}{m.group().upper()}]", pattern)
+
+
+def needs_any_case(rule: Rule, path: str) -> bool:
+    """True when path is a match of the rule, or one of its templates, only once letter case is ignored."""
+    if rule.kind != "file":
+        return False
+    name = path.split("/")[-1]
+    if any(fnmatch.fnmatchcase(name, ex) for ex in rule.except_globs):
+        return False
+    if any(fnmatch.fnmatchcase(_fold(name), _fold(ex)) for ex in rule.except_globs):
+        return True
+    return rule_matches(rule, path) and not fnmatch.fnmatchcase(name, rule.glob)
 
 
 def git_z(repo: Path, *args: str) -> list[str]:
@@ -157,8 +233,21 @@ def repo_toplevel(start: Path) -> Path:
     return Path(paths[0].rstrip("\n"))
 
 
+def gitignore_exists(gitignore: Path) -> bool:
+    """False when there is none; a symbolic link, also a dangling one, is refused: git does not follow it and a write would."""
+    try:
+        st = gitignore.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        raise AuditError(f"cannot read {gitignore}: {type(e).__name__}") from e
+    if stat.S_ISLNK(st.st_mode):
+        raise AuditError(f"{gitignore} is a symbolic link; it is neither read nor written")
+    return True
+
+
 def read_ignore_lines(gitignore: Path) -> set[str]:
-    if not gitignore.exists():
+    if not gitignore_exists(gitignore):
         return set()
     try:
         text = gitignore.read_text(encoding="utf-8")
@@ -193,7 +282,7 @@ def shown(text: str) -> str:
 
 def list_id(candidates: list[Candidate]) -> str:
     # WHY: --apply rebuilds the list from a fresh scan and maps the numbers onto it, so a changed repo could append the wrong patterns; the id lets --expect refuse that.
-    payload = json.dumps([[c.number, c.pattern, c.cls, sorted(c.paths)] for c in candidates])
+    payload = json.dumps([[c.number, c.pattern, c.cls, sorted(c.paths), c.ignored] for c in candidates])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
@@ -207,6 +296,27 @@ def is_scannable(repo: Path, rel: str) -> bool:
             return b"\0" not in handle.read(BINARY_PROBE_BYTES)
     except OSError as e:
         raise AuditError(f"cannot read {rel}: {type(e).__name__}") from e
+
+
+def _run_scan(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run the scan child under SCAN_TIMEOUT_S; on a timeout or a stop signal end its whole process group, bun and its workers included."""
+    proc: subprocess.Popen[str] | None = None
+    try:
+        with _hold_stops():
+            # WHY a group of its own: ending only the Python wrapper left bun running on the temp copies.
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, process_group=0)
+        out, err = proc.communicate(timeout=SCAN_TIMEOUT_S)
+        return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    finally:
+        # WHY only while the child is not reaped: until then its number cannot belong to another process group.
+        if proc is not None and proc.returncode is None:
+            with _hold_stops():
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    if hasattr(os, "killpg"):
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()  # Windows has no process groups to signal: only the direct child can be ended
+                proc.wait()
 
 
 def scan_secrets(repo: Path, files: list[str]) -> dict[str, list[str]]:
@@ -229,7 +339,7 @@ def scan_secrets(repo: Path, files: list[str]) -> dict[str, list[str]]:
         out = work / "findings.jsonl"
         try:
             # ubs:ignore -- the timeout below is the bound; the child is shield_scan_cli.py of this plugin with absolute paths only
-            proc = subprocess.run([sys.executable, str(SCAN_CLI), "--out", str(out), str(tree)], capture_output=True, text=True, check=False, timeout=SCAN_TIMEOUT_S)
+            proc = _run_scan([sys.executable, str(SCAN_CLI), "--out", str(out), str(tree)])
         except (OSError, subprocess.TimeoutExpired) as e:
             raise AuditError(f"the secret scan failed: {type(e).__name__}") from e
         if proc.returncode == SCAN_NO_BUN:
@@ -270,7 +380,9 @@ def scan_secrets(repo: Path, files: list[str]) -> dict[str, list[str]]:
             found.setdefault(Path(rel).as_posix(), set()).add(kind)
         return {path: sorted(kinds) for path, kinds in found.items()}
     finally:
-        shutil.rmtree(work)
+        # WHY held: a stop signal during the removal would leave part of the copies behind.
+        with _hold_stops():
+            shutil.rmtree(work)
 
 
 def build_candidates(repo: Path, secret_scan: bool) -> list[Candidate]:
@@ -278,14 +390,37 @@ def build_candidates(repo: Path, secret_scan: bool) -> list[Candidate]:
     untracked = git_z(repo, "ls-files", "-z", "--others", "--exclude-standard")
     tracked_set = set(tracked)
     every = sorted(tracked_set | set(untracked))
+    # Tracked files that a .gitignore covers: git goes on tracking them, so the line protects nothing.
+    # WHY not --exclude-standard: it adds this user's own excludes, and another clone would still see a file that only those cover.
+    ignored = set(git_z(repo, "ls-files", "-z", "--cached", "--ignored", "--exclude-per-directory=.gitignore"))
+    reported: set[str] = set()
     lines = read_ignore_lines(repo / ".gitignore")
     candidates: list[Candidate] = []
     for rule in CLASS_TABLE:
-        if pattern_present(rule.pattern, lines):
-            continue
         paths = [p for p in every if rule_matches(rule, p)]
-        if paths:
-            candidates.append(Candidate(rule.pattern, rule.cls, rule.reason, paths, [p for p in paths if p in tracked_set], rule.also))
+        wide = any_case(rule.pattern) if rule.kind == "file" else rule.pattern
+        plain_present = pattern_present(rule.pattern, lines)
+        wide_present = rule.kind == "file" and pattern_present(wide, lines)
+        # WHY whatever pattern covers them (`/.env`, a folder line): a second line would change nothing.
+        # WHY reported: a file of two classes would get two rows with the same command.
+        covered = [p for p in paths if p in ignored and p not in reported]
+        if covered:
+            reported.update(covered)
+            line = wide if wide_present and not plain_present else rule.pattern
+            candidates.append(Candidate(line, rule.cls, "already ignored but tracked", covered, covered, ignored=True))
+        paths = [p for p in paths if p not in ignored]
+        if wide_present:
+            continue
+        if plain_present:
+            # WHY: the plain line does not ignore another letter case where file names are case-sensitive.
+            paths = [p for p in paths if needs_any_case(rule, p)]
+        if not paths:
+            continue
+        line, also = rule.pattern, rule.also
+        # WHY every file and not only the matches: a template in another case must stay unignored too, and templates are not matches.
+        if any(needs_any_case(rule, p) for p in every):
+            line, also = wide, tuple(any_case(k) for k in rule.also)
+        candidates.append(Candidate(line, rule.cls, rule.reason, paths, [p for p in paths if p in tracked_set], also))
     if secret_scan:
         dir_rules = [r for r in CLASS_TABLE if r.kind == "dir"]
         # WHY untracked files outside the listed folders only: a tracked file is already published (ignoring it does not help), and the folders the class table
@@ -338,13 +473,32 @@ def parse_selection(text: str, size: int) -> list[int]:
     return sorted(parse_numbers(norm, size))
 
 
+def untrack_lines(repo: Path, paths: list[str]) -> list[str]:
+    """One command per tracked path, naming the repo so it runs from any folder; a comment where no safe command can be printed."""
+    top = str(repo)
+    out: list[str] = []
+    for path in paths:
+        # WHY no command for an unsafe name: printed escaped, a git rm line would name a file that does not exist, and printed raw the
+        # name would reach the terminal; such a file is named, escaped, as something to untrack by hand.
+        if shown(path) != path:
+            out.append(f"# not runnable as shown (control or bidi characters in the name), untrack it by hand: {shown(path)}")
+        elif shown(top) != top:
+            out.append(f"# not runnable as shown (control or bidi characters in the repo folder name), untrack it by hand: {shown(path)}")
+        else:
+            out.append(f"git -C {shlex.quote(top)} rm --cached -- {shlex.quote(path)}")
+    return out
+
+
 def print_list(candidates: list[Candidate], repo: Path) -> None:
     print(f"gitignore-audit: {repo}")
     for row in candidates:
         tracked = "  TRACKED" if row.tracked_paths else ""
         # WHY shown(): the pattern may hold a file name taken from the repo (see UNSAFE_CHARS).
         print(f"{row.number:>3}. {shown(row.pattern)}  [{row.cls}]  matches: {len(row.paths)}{tracked}  - {row.reason}")
-        if row.tracked_paths:
+        if row.ignored:
+            for line in untrack_lines(repo, row.paths):
+                print(f"     {line}")
+        elif row.tracked_paths:
             print(f"     already tracked: adding the pattern will not untrack {len(row.tracked_paths)} file(s); see the git rm --cached lines after --apply")
     print(f"list id: {list_id(candidates)} (pass --expect {list_id(candidates)} with --apply)")
 
@@ -355,12 +509,13 @@ def apply_selection(repo: Path, candidates: list[Candidate], selection: str) -> 
     lines = read_ignore_lines(gitignore)
     added: list[str] = []
     for item in chosen:
-        for line in (item.pattern, *item.also):
-            if not pattern_present(line, lines) and line not in added:
-                added.append(line)
+        if not item.ignored and not pattern_present(item.pattern, lines) and item.pattern not in added:
+            added.append(item.pattern)
+            # WHY no presence check on the keep lines: git takes the last matching line, so one above the new pattern does nothing.
+            added.extend(item.also)
     if added:
         try:
-            existing = gitignore.read_bytes() if gitignore.exists() else b""
+            existing = gitignore.read_bytes() if gitignore_exists(gitignore) else b""
             # WHY the newline check: appending to a last line without a final newline would glue the first new pattern onto it.
             prefix = b"\n" if existing and not existing.endswith(b"\n") else b""
             with gitignore.open("ab") as handle:
@@ -374,16 +529,11 @@ def apply_selection(repo: Path, candidates: list[Candidate], selection: str) -> 
     tracked = sorted({p for item in chosen for p in item.tracked_paths})
     if tracked:
         print("tracked files matching the chosen patterns (the index is not touched; run these only after confirming):")
-        for path in tracked:
-            # WHY no command for an unsafe name: printed escaped, a git rm line would name a file that does not exist, and printed raw the
-            # name would reach the terminal; such a file is named, escaped, as something to untrack by hand.
-            if shown(path) != path:
-                print(f"# not runnable as shown (control or bidi characters in the name), untrack it by hand: {shown(path)}")
-            else:
-                print(f"git rm --cached -- {shlex.quote(path)}")
+        for line in untrack_lines(repo, tracked):
+            print(line)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _audit(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(prog="gitignore_audit.py", description="List files the .gitignore should cover; --apply appends the chosen patterns.")
     parser.add_argument("--repo", help="the repo to audit (default: the git toplevel of the current folder)")
     parser.add_argument("--json", action="store_true", help="print the list as JSON")
@@ -424,6 +574,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("gitignore-audit: nothing to add")
     return 3 if candidates else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    _catch_stops()
+    try:
+        return _audit(argv)
+    except Stopped as e:
+        return 128 + e.signum
 
 
 if __name__ == "__main__":
