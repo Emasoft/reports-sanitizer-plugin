@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -138,7 +140,7 @@ def test_tracked_match_prints_git_rm_and_leaves_the_index_alone(tmp_path: Path) 
     assert "TRACKED" in listing.stdout
     assert "already tracked: adding the pattern will not untrack 1 file(s)" in listing.stdout
     done = run(repo, "--no-secret-scan", "--apply", "all")
-    assert "git rm --cached -- secret.pem" in done.stdout.splitlines()
+    assert f"git -C {shlex.quote(os.path.realpath(repo))} rm --cached -- secret.pem" in done.stdout.splitlines()
     assert git(repo, "ls-files") == before
     assert (repo / "secret.pem").exists()
 
