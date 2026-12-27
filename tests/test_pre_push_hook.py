@@ -148,7 +148,7 @@ def test_unpushed_commits_of_the_local_default_branch_are_scanned(repo: Path) ->
     assert unpushed in scanned
 
 
-def test_a_remote_tip_that_this_clone_lacks_gives_a_full_scan(repo: Path) -> None:
+def test_a_remote_tip_that_this_clone_lacks_gives_a_scan_from_main(repo: Path) -> None:
     git(repo, "checkout", "-q", "-b", "feat")
     commit(repo, "one")
     git(repo, "push", "-q", "origin", "feat")
@@ -160,4 +160,5 @@ def test_a_remote_tip_that_this_clone_lacks_gives_a_full_scan(repo: Path) -> Non
     sent = commit(repo, "two")
     done, scanned = push(repo, "+feat")
     assert done.returncode == 0, done.stderr
-    assert sent in scanned
+    # Both commits of this branch, and not the one of main, which the remote has.
+    assert len(scanned) == 2 and scanned[0] == sent

@@ -61,10 +61,11 @@ secret_scan_range() {
     # branch (a fresh repo has no inherited content to false-positive on).
     # WHY only the REMOTE-TRACKING default tip: the local default branch can hold
     # commits never pushed, and they would go out unscanned below the scan start.
-    # WHY cat-file: a remote tip this clone does not have bounds no scan.
+    # WHY cat-file: a remote tip this clone does not have bounds no scan; the
+    # default branch does then. The whole history would report old test values.
     base=""
-    if [ "$2" != "$ZERO" ]; then
-        if git cat-file -e "$2^{commit}" 2>/dev/null; then base="$2"; fi
+    if [ "$2" != "$ZERO" ] && git cat-file -e "$2^{commit}" 2>/dev/null; then
+        base="$2"
     elif [ -n "$default_branch" ]; then
         base="$(git rev-parse --verify --quiet "refs/remotes/origin/$default_branch^{commit}" 2>/dev/null || true)"
     fi
