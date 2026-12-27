@@ -418,6 +418,22 @@ def test_a_bracket_opened_before_the_name_stays(clean: Cleaner, text: str, expec
     assert clean(text.format(FAKE)) == expected
 
 
+
+@pytest.mark.parametrize(("opener", "closer"), [("`", "`"), ("**", "**"), ("(", ")"), ("(`", "`)"), ("[", "]"), ("> `", "`")])
+@pytest.mark.parametrize("header", ["Cookie", "cookie", "Set-Cookie"])
+def test_a_cookie_header_between_marks_keeps_them(clean: Cleaner, opener: str, closer: str, header: str) -> None:
+    text = f"Send {opener}{header}: a=1; sid={FAKE}{closer} now\n"
+    assert clean(text) == f"Send {opener}{header}: a=1; sid=[REDACTED]{closer} now\n"
+    assert clean(json.dumps({"t": text}) + "\n") == json.dumps({"t": f"Send {opener}{header}: a=1; sid=[REDACTED]{closer} now\n"}) + "\n"
+
+
+def test_marks_inside_a_cookie_header_are_judged_where_they_stand(clean: Cleaner) -> None:
+    assert clean(f"(Cookie: a={FAKE}; sid={FAKE}) and (more)\n") == "(Cookie: [REDACTED]; sid=[REDACTED]) and (more)\n"
+    assert clean(f"<td>Cookie: a=1; sid={FAKE}</td><td>ok</td>\n") == "<td>Cookie: a=1; sid=[REDACTED]</td><td>ok</td>\n"
+    assert clean(f"<b>Cookie: a=1</b>; sid={FAKE}; x=1\n") == "<b>Cookie: a=1</b>; sid=[REDACTED]; x=1\n"
+    assert clean(f"Cookie: a=1; sid={FAKE}) now\n") == "Cookie: a=1; sid=[REDACTED] now\n"
+
+
 def test_a_12_character_token_as_url_user_stays(clean: Cleaner) -> None:
     assert len(FAKE) == 12
     assert clean(f"https://{FAKE}@localhost/x") == f"https://{FAKE}@localhost/x"
@@ -528,6 +544,8 @@ QUOTE = chr(34)
         " " * 100_000,
         QUOTE + (BS + QUOTE) * 100_000,
         (QUOTE + "a" + NL) * 30_000,
+        "(Cookie: a=1" + f"; b={FAKE})" * 30_000,
+        "<td>Cookie: a=1" + f"; b={FAKE}</td>" * 30_000,
     ],
 )
 def test_new_patterns_are_linear(text: str) -> None:

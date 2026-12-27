@@ -409,7 +409,7 @@ def kept_behind(m: re.Match[str], value: str, query: bool = False) -> str:
     start = name_start(m.string, m.start())
     # A Markdown mark that closes right after the name (**Password:** x) opens nothing around the value.
     for mark in ("**", "`"):
-        if m.string.endswith(mark, 0, start) and mark in m.group("pre"):
+        if m.string.endswith(mark, 0, start) and mark in m.groupdict().get("pre", m.groupdict().get("opener", "")):
             start -= len(mark)
     return kept_after(m.string, start, query, value)
 
@@ -588,18 +588,19 @@ COOKIE_PAIR = re.compile(
 COOKIE_ATTRIBUTES = {"path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "partitioned", "priority", "version", "comment"}
 
 
-def cookie_pair_repl(m: re.Match[str]) -> str:
-    if m.group("name").lower() in COOKIE_ATTRIBUTES or not qualifies_bare(m.group("val")):
-        return m.group(0)
-    return m.group("pre") + "[REDACTED]"
-
-
 def cookie_repl(m: re.Match[str]) -> str:
     body = m.group("body")
-    out = COOKIE_PAIR.sub(cookie_pair_repl, body)
-    if out != body and out.endswith("[REDACTED]"):
-        out += kept_behind(m, body)
-    return m.group("opener") + out
+
+    def hide(pair: re.Match[str]) -> str:
+        val = pair.group("val")
+        if pair.group("name").lower() in COOKIE_ATTRIBUTES or not qualifies_bare(val):
+            return pair.group(0)
+        # WHY judged at each pair: the header goes on to the end of the line, so a bracket around it stands before more text.
+        # WHY 1000: looking at all of the header for each of many cookies would be quadratic.
+        kept = "" if val[-1].isalnum() else kept_behind(m, body[max(0, pair.end() - 1000) : pair.end()])
+        return pair.group("pre") + "[REDACTED]" + (kept if val.endswith(kept) else "")
+
+    return m.group("opener") + COOKIE_PAIR.sub(hide, body)
 
 
 # A user part without a colon that is long and qualifies is a token. [ is left out: a label is not judged again.
