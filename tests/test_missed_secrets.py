@@ -546,6 +546,11 @@ QUOTE = chr(34)
         (QUOTE + "a" + NL) * 30_000,
         "(Cookie: a=1" + f"; b={FAKE})" * 30_000,
         "<td>Cookie: a=1" + f"; b={FAKE}</td>" * 30_000,
+        "| pwd | a1b2c3d4" + BS * 160_000 + "x",
+        "| pwd | a1b2c3d4" + "*" * 160_000 + "x",
+        "token=ab" + ";a" * 80_000,
+        "curl " + "'a " * 50_000,
+        "%C3%A9" * 30_000,
     ],
 )
 def test_new_patterns_are_linear(text: str) -> None:
@@ -565,3 +570,88 @@ def test_label_refusal_is_linear_with_many_labels() -> None:
     out, _ = sr.apply_rules_outside_markers(text, rules.post, None)
     assert time.process_time() - start < 5.0
     assert out == "[REDACTED TOKEN] USER " * 8_000
+
+
+# Found by an independent review of the first state of these rules.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("<code>Cookie: a=1; sid={}</code> done", "<code>Cookie: a=1; sid=[REDACTED]</code> done"),
+        ("Cookie: a=1; sid={}, b=2", "Cookie: a=1; sid=[REDACTED], b=2"),
+        ("***Password:*** {}", "***Password:*** [REDACTED]"),
+        ("password: |2\n    {}\n", "password: |2\n    [REDACTED]\n"),
+        ("password: | # comment\n  {}\n", "password: | # comment\n  [REDACTED]\n"),
+        ("const password={};const user=1", "const password=[REDACTED];const user=1"),
+        ("if(x){{token={};return}}", "if(x){{token=[REDACTED];return}}"),
+        ("curl -H 'a; b' -u user:{} x", "curl -H 'a; b' -u user:[REDACTED] x"),
+        ("| pwd | a*b{} |", "| pwd | [REDACTED] |"),
+    ],
+)
+def test_review_values_hidden_with_the_text_around_them_kept(clean: Cleaner, text: str, expected: str) -> None:
+    assert clean(text.replace("{{", "{").replace("}}", "}").replace("{}", FAKE)) == expected.replace("{{", "{").replace("}}", "}")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("%2FUsers%2Fjos\u00e9%2Fx", "%2FUsers%2FUSER%2Fx"),
+        ("%2FUsers%2Fo%27neil%2Fx", "%2FUsers%2FUSER%2Fx"),
+        ("d%C3%A9na%40corp-mail.io", "[REDACTED EMAIL]"),
+        (f'{{"a": -{CARD_NUMBER}}}', '{"a": "[REDACTED CARD]"}'),
+        (f'{{"a": {CARD_NUMBER}.0}}', '{"a": "[REDACTED CARD]"}'),
+    ],
+)
+def test_review_percent_forms_and_card_numbers(clean: Cleaner, text: str, expected: str) -> None:
+    assert clean(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cookie: a=1; sid=${SESSION_ID_V2}",
+        "Cookie: a=1; sid=<session-id-v2>",
+        "icon%402x-dark.png",
+        "lodash%404.17.21.tgz",
+        "pkg%401.0.0-beta.tgz",
+        "HEAD%40main.lock",
+        "v%40latest.json",
+        "%2Fapi%2Fv1%2Fhome%2Ffeed",
+        "token=req.query.t;res2.send(t)",
+        "f(password=None,validators2)",
+        "seed=1,token=1,offset12345",
+        "self.passwords = self._load2()",
+        "secrets = load_secrets_v2()",
+        "passwords = args.password2",
+        "mypy pass: ./src/mod2.py",
+        "token := r.Header.Get2",
+        "| token | https://a.io/v2/t |",
+        "| secret | `secrets.TOKEN_V2` |",
+        "docker login r && mkdir -p build/v2.1/out",
+        "curl x | grep -u pattern:abc12345",
+        "redis://:${REDIS_PASSWORD}@h",
+    ],
+)
+def test_review_code_names_of_files_and_placeholders_stay(clean: Cleaner, text: str) -> None:
+    assert clean(text) == text
+
+
+@pytest.mark.parametrize("term", ["synthuser_li", "synthuser_x9", "jo_synthuser", "synthhost_db"])
+def test_review_an_extra_term_around_an_account_name_leaves_nothing(term: str) -> None:
+    bun = shutil.which("bun")
+    assert bun is not None
+    shield = sr.Shield(bun)
+    try:
+        rules = sr.add_leftovers(sr.build_rules((["synthuser"], ["synthhost"], [term]), ()), [term], shield, "abcdefabcdef")
+        assert sr.sanitize_text(f"owner {term} here", rules, shield, "abcdefabcdef")[0] == "owner [REDACTED] here"
+    finally:
+        shield.close()
+
+
+def test_review_a_provider_key_behind_a_backslash_is_hidden(clean: Cleaner) -> None:
+    key = "rk" + "_live_" + "4eC39HqLyjWDarjtT1zdp7dc"
+    assert key[8:] not in clean(f"{QUOTE}C:{BS}{key}{QUOTE}")
+
+
+def test_review_a_text_that_holds_every_private_character_does_not_crash() -> None:
+    text = "".join(map(chr, range(0xE000, 0xF900))) + f'{{"a": "x{NL}y"}}'
+    assert sr.add_separators(text) == (text, "")

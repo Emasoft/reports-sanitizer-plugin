@@ -358,7 +358,7 @@ def cred_repl(m: re.Match[str]) -> str:
 # qualifies (8 or more characters with a letter and a digit), also when it is quoted.
 ANY_LABEL = re.compile(PROTECT.pattern + r"|\[REDACTED-[0-9a-f]{12}-\d+\]|\[JANITOR-REDACTED:[^\]\s]*\]")
 # A value that starts with $, { or < (and %NAME% for the new forms) is a placeholder only in these forms.
-DOLLAR_FORM = re.compile(r"\$(?:(?i:env):[A-Za-z_]\w*+|(?P<name>[A-Za-z_]\w*+)|\{[^{}\r\n]*+\}|\([^()\r\n]*+\))")
+DOLLAR_FORM = re.compile(r"\$(?:(?i:env):[A-Za-z_]\w*+|(?P<name>[A-Za-z_]\w*+)|\{[^{}\r\n]*+\}|\{\{[^{}\r\n]*+\}\}|\([^()\r\n]*+\))")
 BRACE_FORM = re.compile(r"\{\{[^{}\r\n]*+\}\}|\{[A-Za-z_]\w*+(?:\.[A-Za-z_]\w*+|\[\w*+\])*+\}")
 ANGLE_FORM = re.compile(r"<[^<>\r\n]*+>")
 PERCENT_FORM = re.compile(r"%[A-Za-z_]\w*+%")
@@ -419,7 +419,7 @@ def cred_keeping_marks(m: re.Match[str]) -> str:
     # WHY the value ends at an escaped line break only here: CRED could not see a name glued to the escape letter before the separators, so
     # nothing it hid is shown, and the next line of the JSON string stays. A name with a prefix (nDB_PASSWORD) was seen and is left as it was.
     # The first test is cheap: a separator is a private-use character.
-    if m.start() and "\ue000" <= m.string[m.start() - 1] <= "\uf8ff" and AFTER_ESCAPE.search(m.string, max(0, m.start() - 7), m.start()) and not re.match(r"[A-Za-z0-9]+[_-]", m.group("pre")):
+    if m.start() and "\ue000" <= m.string[m.start() - 1] <= "\uf8ff" and AFTER_ESCAPE.search(m.string, max(0, m.start() - 7), m.start()) and not CRED.match(m.string[m.start() - 2] + m.group(0)):
         cut = ESCAPED_BREAK.search(m.string, m.start("val"), m.end())
         if cut:
             return CRED.sub(cred_keeping_marks, m.string[m.start() : cut.start()]) + m.string[cut.start() : m.end()]
@@ -443,7 +443,7 @@ NAME = r"(?<![A-Za-z0-9])(?:[A-Za-z0-9]++[_-]){0,32}?" + WORD
 KEY = r"(?=[pstacPSTAC])(?<![A-Za-z0-9])" + WORD
 # What may stand between a name and its value: a closing mark around the name, the sign, a closing mark after the sign.
 # WHY a quote has at most one backslash: JSON text inside a JSON string is read one level deep, as CRED_ESCAPED reads it.
-SIGN = r"(?:\\?[\"\x27`]|\*{1,2}|_{1,2})?[ \t]*+(?:=>|:=|[:=])(?:[ \t]*+(?:\*{1,2}|_{1,2}|`|\\?[\"\x27])(?=[ \t]))?[ \t]*+"
+SIGN = r"(?:\\?[\"\x27`]|\*{1,3}|_{1,3})?[ \t]*+(?:=>|:=|[:=])(?:[ \t]*+(?:\*{1,3}|_{1,3}|`|\\?[\"\x27])(?=[ \t]))?[ \t]*+"
 # One character of a value. It stops before an escaped line break, tab or quote of JSON text.
 VALUE_CHAR = r"(?:[^\s\"\x27`,;\\]|\\\\|\\(?![nrt\"\x27\\]))"
 # The same inside a quoted or a joined value, where a comma and a semicolon belong to the value.
@@ -459,12 +459,13 @@ ASSIGNED = re.compile(
 # A Markdown table row: one cell is only the name, the next cell is the value.
 TABLE_ROW = re.compile(
     rf"(?P<pre>\|[ \t]*+(?:\*{{1,2}}|_{{1,2}}|`)?{NAME}(?:\*{{1,2}}|_{{1,2}}|`)?[ \t]*+:?(?:\*{{1,2}})?[ \t]*+\|[ \t]*+(?:\*\*|`|\\*+[\"\x27])?)"
-    r"(?P<val>[^\s|\"\x27`]{8,}?)(?=(?:\*\*|`|\\*+[\"\x27])?[ \t]*+(?:\||\r?$))",
+    # WHY no lazy value: it tried the end of the cell again from each backslash of a long run.
+    r"(?P<val>(?=[^\s|\"\x27`]{8})(?:[^\s|\"\x27`\\*]++|\*(?!\*[ \t]*+(?:\||\r?$))|\\++(?![\"\x27]))++)(?=(?:\*\*|`|\\*+[\"\x27])?[ \t]*+(?:\||\r?$))",
     re.IGNORECASE | re.MULTILINE,
 )
 # A YAML block scalar: the value alone on the next, deeper indented line.
 YAML_BLOCK = re.compile(
-    rf"^(?P<pre>(?P<indent>[ \t]*+)(?:-[ \t]++)?[\"\x27]?{NAME}[\"\x27]?[ \t]*+:[ \t]*+[|>][-+]?[ \t]*+\r?\n(?P=indent)[ \t]++)"
+    rf"^(?P<pre>(?P<indent>[ \t]*+)(?:-[ \t]++)?[\"\x27]?{NAME}[\"\x27]?[ \t]*+:[ \t]*+[|>][-+1-9]{{0,2}}[ \t]*+(?:#[^\r\n]*+)?\r?\n(?P=indent)[ \t]++)"
     r"(?P<val>\S{8,}+)(?=[ \t]*+\r?$)",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -473,7 +474,7 @@ AUTHORIZATION = re.compile(
     re.IGNORECASE,
 )
 # The rest of a command line. It ends at a line end and at an escaped line break.
-LINE_REST = r"(?:[^\r\n\\]|\\(?![nr]))*+"
+LINE_REST = r"(?:\"[^\"\r\n\\]*+\"|\x27[^\x27\r\n\\]*+\x27|[^\r\n\\;|&]|&(?!&)|\\(?![nr]))*+"
 CURL_LINE = re.compile(rf"(?<![\w-])curl(?![\w-]){LINE_REST}")
 CURL_USER = re.compile(
     r"(?P<pre>(?<!\S)(?:-[A-Za-tv-z]*+u[ \t]*+|--user(?:[ \t]++|=))(?:\\*+[\"\x27])?[^\s:\"\x27`\\]*+:)" rf"(?P<val>{QUOTED_CHAR}++)"
@@ -483,10 +484,17 @@ DOCKER_PASSWORD = re.compile(r"(?P<pre>(?<!\S)(?:-p|--password)(?:[ \t]++|=)(?:\
 
 
 # A path or a call (a name and an opening bracket), and a constant name: code, not a value.
-PATH_OR_CALL = re.compile(r"/|~/|\./|[A-Za-z]:[\\/]|[A-Za-z_$][\w$.>:-]*+[(\[]")
+PATH_OR_CALL = re.compile(r"/|~/|\./|https?://|arn:|[A-Za-z]:[\\/]|[A-Za-z_$][\w$.>:-]*+[(\[]")
 CONSTANT_NAME = re.compile(r"[A-Z0-9]*+_[A-Z0-9_]*+")
 # A name, = or : and the value with no mark, quote or arrow between them.
 PLAIN_SIGN = re.compile(KEY + r"[ \t]*+[:=][ \t]*+", re.IGNORECASE)
+
+
+# A member of a usual object (self.x, os.environ, req.query.t), a call of a name in small letters with an underscore, or a relative path.
+MEMBER = re.compile(
+    r"&?(?:self|this|args|opts|options|os|sys|process|config|cfg|conf|settings|env|req|request|res|response|ctx|context|secrets|user|r|e)\.[A-Za-z_]\w*+(?:[.(\[]|[),;:]*+$)"
+    r"|[a-z][a-z0-9]*+(?:_[a-z0-9]++)++\(|\.{1,2}/|~/"
+)
 
 
 def is_code(value: str) -> bool:
@@ -517,7 +525,7 @@ def form_repl(m: re.Match[str]) -> str:
         return m.group(0)
     # Code stays in the Markdown, table, arrow, quoted-name and YAML forms.
     formatted = m.re in (TABLE_ROW, YAML_BLOCK, BOLD_VALUE) or (m.re is ASSIGNED and not PLAIN_SIGN.fullmatch(m.group("pre")))
-    if formatted and is_code(value):
+    if (formatted and is_code(value)) or MEMBER.match(value):
         return m.group(0)
     # Inside quotes a bracket and a & belong to the value.
     kept = "" if m.groupdict().get("quote") else kept_behind(m, value, m.group("pre").endswith("="))
@@ -534,9 +542,13 @@ def docker_repl(m: re.Match[str]) -> str:
 
 # An unquoted value that goes on after a comma or a semicolon: no space follows, and what follows is not name= or name:.
 NEXT_NAME = r"[A-Za-z_][\w.-]*+[=:]"
+# Code goes on behind the sign: a keyword, a call or a closing brace.
+CODE_NEXT = r"(?:const|let|var|return|if|else|for|while|function|import|export|break|continue|throw|try|end|fi|done|then)(?![\w$])|[A-Za-z_$][\w$.]*+\(|\}"
 JOINED_CHAR = rf"(?:[^\s\"\x27,;&?\\]|[&?](?!{NEXT_NAME})|\\\\|\\(?![nrt\"\x27\\]))"
 # WHY the chain may be empty (*+): every match then takes the whole value, so a long run of names with no comma is read once.
-JOINED = re.compile(rf"(?P<pre>{KEY}{SIGN})(?![=>~:])(?P<val>{JOINED_CHAR}++(?:[,;]++(?!{NEXT_NAME}){JOINED_CHAR}++)*+)", re.IGNORECASE)
+JOINED = re.compile(rf"(?P<pre>{KEY}{SIGN})(?![=>~:])(?P<val>{JOINED_CHAR}++(?:[,;]++(?!{NEXT_NAME}|{CODE_NEXT}){JOINED_CHAR}++)*+)", re.IGNORECASE)
+# A value of code before a comma: f(password=None,validators2).
+PLAIN_VALUE = re.compile(r"none|null|nil|true|false|undefined|\d{1,3}", re.IGNORECASE)
 
 
 def joined_repl(m: re.Match[str]) -> str:
@@ -563,7 +575,7 @@ def joined_repl(m: re.Match[str]) -> str:
         # (token:str,limit2) and the next field of a CSV row stay.
         if "," in sign:
             word = re.sub(r"[\W_]", "", ANY_LABEL.sub("a1a1a1a1", piece))
-            if not equals or (length >= 8 and letter and digit) or not qualifies_bare(word):
+            if not equals or (length >= 8 and letter and digit) or not qualifies_bare(word) or PLAIN_VALUE.fullmatch(pieces[0]):
                 break
         add(sign + piece)
         end += len(sign) + len(piece)
@@ -593,8 +605,10 @@ def cookie_repl(m: re.Match[str]) -> str:
 
     def hide(pair: re.Match[str]) -> str:
         val = pair.group("val")
-        if pair.group("name").lower() in COOKIE_ATTRIBUTES or not qualifies_bare(val):
+        if pair.group("name").lower() in COOKIE_ATTRIBUTES or not qualifies_bare(val) or is_placeholder(val, body, pair.start("val")):
             return pair.group(0)
+        if val.endswith(","):
+            return pair.group("pre") + "[REDACTED],"
         # WHY judged at each pair: the header goes on to the end of the line, so a bracket around it stands before more text.
         # WHY 1000: looking at all of the header for each of many cookies would be quadratic.
         kept = "" if val[-1].isalnum() else kept_behind(m, body[max(0, pair.end() - 1000) : pair.end()])
@@ -608,11 +622,16 @@ URL_TOKEN = re.compile(r"://(?P<password>[^/\s:@\"\x27?#\[\]]{16,}+)@")
 
 
 def url_token_repl(m: re.Match[str]) -> str:
-    return url_login_repl(m) if qualifies_bare(m.group("password")) else m.group(0)
+    password = m.group("password")
+    return url_login_repl(m) if qualifies_bare(password) and not is_placeholder(password, m.string, m.start("password")) else m.group(0)
 
 
 # The home folder of an account in a percent-encoded path.
-PERCENT_HOME = re.compile(r"(?P<pre>%2[Ff](?P<root>Users|home)%2[Ff])(?P<name>(?!\$)(?:[A-Za-z0-9._~@$+-]|%20|%[89A-Fa-f][0-9A-Fa-f])++)")
+# WHY a limit on the left for home only: /api/v1/home/feed is a path of a site, and Users stands in no such path.
+PERCENT_HOME = re.compile(
+    r"(?P<pre>(?:%2[Ff](?=Users)|(?:(?<![A-Za-z0-9._~-])|(?<=%[0-9A-Fa-f]{2}))%2[Ff](?=home))(?P<root>Users|home)%2[Ff])"
+    r"(?P<name>(?!\$)(?:[^\s%&?#\"\x27`<>/\\|;,(){}\[\]]|%(?!2[Ff36]|3[Ff])[0-9A-Fa-f]{2})++)"
+)
 
 
 def percent_home_repl(m: re.Match[str]) -> str:
@@ -623,13 +642,22 @@ def percent_home_repl(m: re.Match[str]) -> str:
 
 # An address with %40 for @. A local part may start right after another percent escape (mail%3Dname%40host). No image name (icon%402x.png).
 PERCENT_MAIL = re.compile(
-    r"(?:(?<![A-Za-z0-9._+%-])|(?<=%[0-9A-Fa-f]{2})(?<!%2[BbEe]))(?P<local>(?:[A-Za-z0-9._+-]|%2[BbEe])++)%40(?!\d++(?:\.\d++)?x\.)"
+    r"(?:(?<![A-Za-z0-9._+%-])|(?<=%[0-9A-Fa-f]{2})(?<!%2[BbEe]))(?P<local>(?:[A-Za-z0-9._+-]|%2[BbEe7]|%[89A-Fa-f][0-9A-Fa-f])++)%40(?!\d++(?:\.\d++)?x[.-]|\d++\.\d)"
     r"(?P<domain>(?:[A-Za-z0-9-]++\.)+[A-Za-z]{2,}+)(?![A-Za-z0-9-])"
 )
 
 
+FILE_ENDINGS = {
+    "css", "gif", "gz", "html", "ico", "jar", "jpeg", "jpg", "js", "json", "lock", "map", "mjs", "pdf", "png", "svg", "tar", "tgz", "toml", "ts", "txt",
+    "webp", "whl", "yaml", "yml",
+}
+
+
 def percent_mail_repl(m: re.Match[str]) -> str:
     local, domain = m.group("local").lower(), m.group("domain").lower()
+    if domain.rpartition(".")[2] in FILE_ENDINGS:
+        # icon%40dark.png and v%40latest.json are names of files.
+        return m.group(0)
     if domain in ("users.noreply.github.com", "example.com", "example.org") or (local, domain) == ("noreply", "anthropic.com"):
         return m.group(0)
     return "[REDACTED EMAIL]"
@@ -772,9 +800,9 @@ def in_json_strings(text: str, change: Callable[[str], str]) -> str:
 
 
 def unused_character(text: str) -> str:
-    """A private-use character that the text does not hold; no rule reads it as a letter, digit or space."""
+    """A private-use character that the text does not hold, or "" when it holds all; no rule reads it as a letter, digit or space."""
     used = set(text)
-    return next(chr(code) for code in range(0xE000, 0xF900) if chr(code) not in used)
+    return next((chr(code) for code in range(0xE000, 0xF900) if chr(code) not in used), "")
 
 
 def add_separators(text: str) -> tuple[str, str]:
@@ -783,11 +811,16 @@ def add_separators(text: str) -> tuple[str, str]:
     if "\\" not in text:
         return text, ""
     sep = unused_character(text)
+    if not sep:
+        return text, ""
 
     def escape(m: re.Match[str]) -> str:
         code = m.group("code")
         boundary = not chr(int(code, 16)).isalnum() if code else m.group("char") in "ntrbf"
         after = m.string[m.end() : m.end() + 1]
+        # A Stripe key right behind a backslash (rk_live_): the core has to see its first letter.
+        if m.group("char") == "r" and m.string.startswith(("k_live_", "k_test_"), m.end()):
+            return m.group(0)
         return m.group(0) + sep if boundary and after and (after.isalnum() or after in "_@+.") else m.group(0)
 
     out = in_json_strings(text, lambda found: JSON_ESCAPE.sub(escape, found))
@@ -829,10 +862,11 @@ def quote_bare_cards(text: str, kinds: list[str], nonce: str) -> str:
         return True
 
     # A marker inside a string is passed over with the string.
-    token = re.compile(JSON_STRING.pattern + "|" + marker.pattern)
+    # A sign, a fraction or an exponent around the number goes with it.
+    token = re.compile(JSON_STRING.pattern + rf"|-?(?P<mark>{marker.pattern})(?:\.\d+)?(?:[eE][-+]?\d+)?")
 
     def quote(part: str) -> str:
-        return token.sub(lambda m: f'"{m[0]}"' if m[0].startswith("[") else m[0], part)
+        return token.sub(lambda m: f'"{m["mark"]}"' if m["mark"] else m[0], part)
 
     if text.lstrip()[:1] in ("{", "[") and is_json(text):
         return quote(text)
@@ -856,6 +890,8 @@ def hide_emails(text: str, shield: Shield) -> tuple[str, dict[str, int]]:
     if not LETTER_BEFORE_MAIL.search(text):
         return shield.email(text)
     mark = unused_character(text)
+    if not mark:
+        return shield.email(text)
     out, hits = shield.email(in_json_strings(text, lambda found: MAIL_ESCAPE.sub(lambda m: mark + m["letter"] if m["letter"] else m[0], found)))
     # The letter is a part of the address, so its backslash goes with it.
     return out.replace(f"{mark}[JANITOR-REDACTED:email]", "[JANITOR-REDACTED:email]").replace(mark, "\\"), hits
@@ -999,6 +1035,9 @@ def group_rules(groups: tuple[str, ...]) -> list[Rule]:
 
 
 def url_login_repl(m: re.Match[str]) -> str:
+    # redis://:${PASSWORD}@host names a value. With a user name it was hidden before and still is.
+    if m.string.startswith("://:", m.start()) and is_placeholder(m.group("password"), m.string, m.start("password")):
+        return m.group(0)
     for i in range(m.start() - 1, -1, -1):
         if not URL_SCHEME_CHAR.match(m.string, i):
             break
@@ -1474,6 +1513,7 @@ def apply_term_rounds(text: str, rules: list[Rule], marker_span: re.Pattern[str]
 # What the rules before the extra rule write: the labels, and the replacements of a name or a home path.
 # WHY whole words for the two names: HOST inside HOSTING is a part of the term, not a label, and must still match in any letter case.
 REWRITTEN = re.compile(PROTECT.pattern + r"|(?<![^\W_])(?:USER|HOST)(?![^\W_])|%USERPROFILE%|~")
+NAME_LABEL_REST = re.compile(r"(?<![^\W_])(?:USER|HOST)_\w|\w_(?:USER|HOST)(?![^\W_])")
 
 
 def leftover_source(form: str, nonce: str) -> str:
@@ -1925,7 +1965,8 @@ def add_leftovers(rules: Rules, terms: list[str], shield: Shield, nonce: str, *,
         # WHY at least 3 letters or digits of its own (the floor of term_problem): a form that is only a label or ~ would hide every such label.
         ends = "\"\x27\\"
         changed = {form.strip(ends) for form in rendered if form != term}
-        forms |= {form for form in changed if sum(c.isalnum() for c in REWRITTEN.sub("", form)) >= 3}
+        # WHY one is enough beside an underscore: USER_li is the rest of a term, and no label stands like that on its own.
+        forms |= {form for form in changed if sum(c.isalnum() for c in REWRITTEN.sub("", form)) >= (1 if NAME_LABEL_REST.search(form) else 3)}
     return rules._replace(leftovers=leftover_regex(list(forms), nonce, edge_aware=file_terms))
 
 
