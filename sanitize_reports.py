@@ -114,6 +114,10 @@ NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
 # The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
+# More login names, for a parameter that follows a hidden credential: whole parts of a name, or its end.
+PARAM_LOGIN = re.compile(
+    r"(?:^|[_.-])(?:auth|authorization|bearer|jwt|otp|pin|pat|sid|session|sessionid|pass|pwd|csrf|nonce|ticket)$|(?:password|passwd|passcode|passwort|sshpass)$", re.IGNORECASE
+)
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 # A detected host name with a domain. WHY no space: the macOS computer name is free text, and a dot in it starts no domain.
 QUALIFIED_HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
@@ -186,8 +190,13 @@ def hide_params(params: list[str], *, hidden: bool) -> list[str]:
     out = []
     for param in params:
         # WHY only name=value: anything else behind a & can be a part of the password before it.
-        out.append(hide_param(param) if URL_PARAM.match(param) or not hidden else "[REDACTED]")
-        hidden = hidden or "[REDACTED" in out[-1]
+        kept = hide_param(param) if URL_PARAM.match(param) or not hidden else "[REDACTED]"
+        name, _, value = param.partition("=")
+        # WHY more names, and any value that reads as a credential, once one was hidden: no other rule looks behind a &, and before, everything here was hidden.
+        if hidden and kept == param and value and "[REDACTED" not in value and (qualifies(value) or PARAM_LOGIN.search(name)):
+            kept = f"{name}=[REDACTED]"
+        out.append(kept)
+        hidden = hidden or "[REDACTED" in kept
     return out
 
 

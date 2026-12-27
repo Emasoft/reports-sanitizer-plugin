@@ -291,6 +291,22 @@ def test_credentials_among_the_kept_parameters_stay_hidden(clean: Clean) -> None
     assert out == "GET /a?token=[REDACTED]&password=[REDACTED]&page=2&next=[REDACTED]&n=[REDACTED]\n"
 
 
+@pytest.mark.parametrize(
+    "name", ["PGPASSWORD", "SSHPASS", "REDISCLI_AUTH", "auth", "jwt", "sessionid", "sid", "otp", "GH_PAT", "user.pass", "passcode", "csrf", "code", "x"]
+)
+def test_a_second_credential_in_a_url_is_hidden_whatever_its_name(clean: Clean, name: str) -> None:
+    """No other rule looks behind a &, so a value that reads as a credential goes, and one with a login name goes also when it is short."""
+    second = "hunter2" * 2
+    assert clean(f"GET /a?token={VALUE}&{name}={second}&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
+    if name not in ("code", "x"):
+        assert clean(f"GET /a?token={VALUE}&{name}=4711&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
+
+
+def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
+    rest = "page=2&sort=asc&compass=north&spin=left&status=200&lang=en-US&q=hello+world&from=2026-12-27"
+    assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
+
+
 @pytest.mark.parametrize("param", ["dbPassword=hunter", "password:hunter", "pwd=[REDACTED]hunter", "next=" + quote(quote("http://h/?pwd=hunter", safe=""), safe="")])
 def test_kept_parameters_do_not_show_a_named_value(clean: Clean, param: str) -> None:
     out = clean(f"GET /a?token={VALUE}&{param}&page=2\n")
