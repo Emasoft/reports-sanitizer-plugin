@@ -604,6 +604,13 @@ def test_a_quoted_password_with_a_command_sign_is_hidden_whole(clean: Cleaner, s
         assert clean(json.dumps({"t": text})) == json.dumps({"t": expected})
 
 
+@pytest.mark.parametrize("name", ["pass", "passwords", "secrets", "passphrase", "PASSWORD1", "password", "token"])
+@pytest.mark.parametrize("form", ["user.{}", "config.{}", "e.{}", "user.{}(!", "ab;x{}(", "ab;}}{}", "none,{}", "12,{}", "ab;return{}", "./{}"])
+def test_a_secret_shaped_like_code_is_hidden(clean: Cleaner, name: str, form: str) -> None:
+    value = form.replace("}}", "}").replace("{}", FAKE)
+    assert FAKE not in clean(f"{name}={value} x\n")
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

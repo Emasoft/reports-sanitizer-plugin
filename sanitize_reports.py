@@ -484,7 +484,7 @@ DOCKER_PASSWORD = re.compile(r"(?P<pre>(?<!\S)(?:-p|--password)(?:[ \t]++|=)(?:\
 
 
 # A path or a call (a name and an opening bracket), and a constant name: code, not a value.
-PATH_OR_CALL = re.compile(r"/|~/|\./|https?://|arn:|[A-Za-z]:[\\/]|[A-Za-z_$][\w$.>:-]*+[(\[]")
+PATH_OR_CALL = re.compile(r"/|~/|\./|https?://[\w-]++\.|arn:|[A-Za-z]:[\\/]|[A-Za-z_$][\w$.>:-]*+[(\[]")
 CONSTANT_NAME = re.compile(r"[A-Z0-9]*+_[A-Z0-9_]*+")
 # A name, = or : and the value with no mark, quote or arrow between them.
 PLAIN_SIGN = re.compile(KEY + r"[ \t]*+[:=][ \t]*+", re.IGNORECASE)
@@ -495,6 +495,17 @@ MEMBER = re.compile(
     r"&?(?:self|this|args|opts|options|os|sys|process|config|cfg|conf|settings|env|req|request|res|response|ctx|context|secrets|user|r|e)\.[A-Za-z_]\w*+(?:[.(\[]|[),;:]*+$)"
     r"|[a-z][a-z0-9]*+(?:_[a-z0-9]++)++\(|\.{1,2}/|~/"
 )
+
+
+# A piece of a name in code: letters, then at most two digits. A random secret mixes them.
+CODE_PIECE = re.compile(r"[A-Za-z]*+\d{0,2}")
+
+
+def is_member(value: str) -> bool:
+    if not MEMBER.match(value):
+        return False
+    named = re.split(r"[(\[]", value, maxsplit=1)[0]
+    return all(CODE_PIECE.fullmatch(piece) for piece in re.split(r"[^A-Za-z0-9]+", named))
 
 
 def is_code(value: str) -> bool:
@@ -525,7 +536,7 @@ def form_repl(m: re.Match[str]) -> str:
         return m.group(0)
     # Code stays in the Markdown, table, arrow, quoted-name and YAML forms.
     formatted = m.re in (TABLE_ROW, YAML_BLOCK, BOLD_VALUE) or (m.re is ASSIGNED and not PLAIN_SIGN.fullmatch(m.group("pre")))
-    if (formatted and is_code(value)) or MEMBER.match(value):
+    if (formatted and is_code(value)) or is_member(value):
         return m.group(0)
     # Inside quotes a bracket and a & belong to the value.
     kept = "" if m.groupdict().get("quote") else kept_behind(m, value, m.group("pre").endswith("="))
@@ -543,11 +554,13 @@ def docker_repl(m: re.Match[str]) -> str:
 # An unquoted value that goes on after a comma or a semicolon: no space follows, and what follows is not name= or name:.
 NEXT_NAME = r"[A-Za-z_][\w.-]*+[=:]"
 # Code goes on behind the sign: a keyword, a call or a closing brace.
-CODE_NEXT = r"(?:const|let|var|return|if|else|for|while|function|import|export|break|continue|throw|try|end|fi|done|then)(?![\w$])|[A-Za-z_$][\w$.]*+\(|\}"
+# WHY no digits inside a called name, and nothing but a sign behind the brace: a password can hold any of these signs.
+CODE_NEXT = r"(?:const|let|var|return|function|import|export|break|continue|throw)(?![\w$])|[A-Za-z_$.]++\d{0,2}(?:\.[A-Za-z_$.]++\d{0,2})*+\(|\}(?=[\s;,)}]|\Z)"
 JOINED_CHAR = rf"(?:[^\s\"\x27,;&?\\]|[&?](?!{NEXT_NAME})|\\\\|\\(?![nrt\"\x27\\]))"
 # WHY the chain may be empty (*+): every match then takes the whole value, so a long run of names with no comma is read once.
 JOINED = re.compile(rf"(?P<pre>{KEY}{SIGN})(?![=>~:])(?P<val>{JOINED_CHAR}++(?:[,;]++(?!{NEXT_NAME}|{CODE_NEXT}){JOINED_CHAR}++)*+)", re.IGNORECASE)
 # A value of code before a comma: f(password=None,validators2).
+CODE_ARGUMENT = re.compile(r"[A-Za-z_]++\d{0,5}[)\]}]*+")
 PLAIN_VALUE = re.compile(r"none|null|nil|true|false|undefined|\d{1,3}", re.IGNORECASE)
 
 
@@ -575,7 +588,7 @@ def joined_repl(m: re.Match[str]) -> str:
         # (token:str,limit2) and the next field of a CSV row stay.
         if "," in sign:
             word = re.sub(r"[\W_]", "", ANY_LABEL.sub("a1a1a1a1", piece))
-            if not equals or (length >= 8 and letter and digit) or not qualifies_bare(word) or PLAIN_VALUE.fullmatch(pieces[0]):
+            if not equals or (length >= 8 and letter and digit) or not qualifies_bare(word) or (PLAIN_VALUE.fullmatch(pieces[0]) and CODE_ARGUMENT.fullmatch(piece)):
                 break
         add(sign + piece)
         end += len(sign) + len(piece)
