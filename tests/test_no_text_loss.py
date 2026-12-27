@@ -349,6 +349,14 @@ def test_a_login_in_a_link_behind_a_credential_is_hidden(clean: Clean) -> None:
     assert second not in clean(f"[password={VALUE}](https://{login}@h.example/a) more\n")
 
 
+
+# Not here: a semicolon, since it ends every unquoted value in this tool.
+@pytest.mark.parametrize("sign", ["#", "&", "?", "/"])
+def test_a_second_credential_that_starts_with_a_sign_is_hidden_in_a_link(clean: Clean, sign: str) -> None:
+    text = f"[password={VALUE}](https://h.example/a?PASSWORD={sign}zByNensuGF&page=2) more\n"
+    assert clean(text) == "[password=[REDACTED]]([REDACTED]) more\n"
+
+
 def test_an_ordinary_link_behind_a_credential_stays(clean: Clean) -> None:
     for address in ("https://web01.example.com:8443/docs/help.html?page=2&sort=asc#top", "./docs/setup.md", "#install", "/wiki/Main_Page"):
         assert clean(f"[password={VALUE}]({address}) more\n") == f"[password=[REDACTED]]({address}) more\n"

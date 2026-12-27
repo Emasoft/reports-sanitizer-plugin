@@ -231,9 +231,10 @@ def harmless_address(address: str) -> bool:
     if not host and "://" in address:
         return False
     for part in re.split(r"[/?&#;]", rest):
-        name, _, value = part.partition("=")
+        name, equals, value = part.partition("=")
         # A number needs a name (page=2): a part of digits alone (/2024) can be the end of a password.
-        if holds_digit(name) or not harmless(value) or (value and names_login(name)):
+        # A login name with an empty value counts too: in PASSWORD=#abc the value starts with a sign that parts the address.
+        if holds_digit(name) or not harmless(value) or (equals and names_login(name)):
             return False
     return True
 
