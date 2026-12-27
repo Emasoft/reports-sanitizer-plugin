@@ -345,24 +345,16 @@ def test_d7_a_value_that_only_starts_like_a_placeholder_is_hidden(clean: Cleaner
         "password: <enter v2 password>",
         "password=<yourpassword>",
         "passwords: %PASSWORD1%",
+        # Under a name the core does not read, so only the placeholder rule of this tool decides.
+        "passwords=$name1234567",
+        'passwords="$HOME_PASSWORD_2"',
+        "passwords: <mypassword12>",
+        "passwords: <your-password-1>",
+        "passwords=<password_123>",
     ],
 )
 def test_d7_placeholders_stay(clean: Cleaner, text: str) -> None:
     assert clean(text) == text
-
-
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        ("password=", "$name1234567"),
-        ('password="', '$HOME_PASSWORD_2"'),
-        ("password: ", "<mypassword12>"),
-        ("password: ", "<your-password-1>"),
-        ("password=", "<password_123>"),
-    ],
-)
-def test_d7_placeholders_stay_behind_a_plain_name(clean: Cleaner, name: str, value: str) -> None:
-    assert clean(name + value) == name + value
 
 
 @pytest.mark.parametrize(

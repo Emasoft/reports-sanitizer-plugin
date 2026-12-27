@@ -249,10 +249,11 @@ def test_8_an_unterminated_osc_keeps_the_lines_after_it() -> None:
     """An OSC with no end on its line removes nothing: the escape is shown and every line stays; a complete one is still removed whole."""
     text = f"one {ESC}]0;title\ntwo\r\nthree{BEL} {ESC}]0;title{BEL}four {ESC}]8;;"
     assert sr.neutralize_controls(text) == ("one \\x1b]0;title\ntwo\r\nthree\\x07 four \\x1b]8;;", 4)
-    start = time.perf_counter()
+    # CPU time: elapsed time on a busy machine says nothing about the pattern.
+    start = time.process_time()
     for hostile in (f"{ESC}]" * 200_000, f"{ESC}]" + "a" * 400_000, f"{ESC}]a\n" * 100_000):
         sr.neutralize_controls(hostile)
-    assert time.perf_counter() - start < 5.0
+    assert time.process_time() - start < 5.0
 
 
 @pytest.mark.parametrize(

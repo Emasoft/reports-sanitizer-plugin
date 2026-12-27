@@ -28,9 +28,9 @@ def rule(kind: str) -> list[tuple]:
 
 
 def timed(kind: str, text: str) -> tuple[str, float]:
-    start = time.perf_counter()
+    start = time.process_time()
     out, _ = sr.apply_rules(text, rule(kind))
-    return out, time.perf_counter() - start
+    return out, time.process_time() - start
 
 
 def test_cred_rule_linear_on_underscore_runs() -> None:
@@ -87,9 +87,9 @@ def test_extra_file_terms_linear_on_hyphen_chain(monkeypatch: pytest.MonkeyPatch
     # Built as main builds them for a non-empty terms file; explicit identities, so the real account and host names are never loaded.
     rules = sr.build_rules(sr.identity_terms(["alpha-", "bravo"], ["synthuserzz"], ["synthhostzz"]), (), file_terms=True).post
     text = "alpha-" * 16000 + "bravo"
-    start = time.perf_counter()
+    start = time.process_time()
     out, _ = sr.apply_rules_outside_markers(text, rules, None, file_terms=True)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert out == "[REDACTED]" * 16001
     assert elapsed < LIMIT_S
 
@@ -144,6 +144,6 @@ def test_leftovers_linear_with_50_terms(text: str, edge_aware: bool) -> None:
     """The leftover pattern of 50 terms reads a hostile line in linear time, and the repeats of the step are bounded."""
     assert len(FORMS) == 50
     pattern = sr.leftover_regex(FORMS, NONCE, edge_aware=edge_aware)
-    start = time.perf_counter()
+    start = time.process_time()
     sr.hide_leftovers(text, pattern)
-    assert time.perf_counter() - start < LIMIT_S
+    assert time.process_time() - start < LIMIT_S
