@@ -29,7 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -106,6 +106,9 @@ URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
 CRED_OPENER = re.compile(r"(?P<open>(?:\*\*|[(\[{`])+)(?:(?:export|set|setx|env|declare|local|readonly|const|let|var)[ \t]+|--?)?$")
 CLOSERS = {"(": ")", "[": "]", "{": "}", "`": "`", "**": "**"}
 URL_PARAM = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_]*\])?=")
+# A part of a parameter name as people write them: page, pageSize, userID, Amz, PAGE. WHY judged at all: a password can hold &swV=ab, and random letters
+# rarely have this form.
+NAME_PART = re.compile(r"[a-z]*(?:[A-Z][a-z]+)*(?:ID|URL)?|[A-Z]+")
 # The end of [text](address), with at most three signs after it. WHY three: a longer look at each link would be quadratic on a run of links.
 LINK_END = re.compile(r"\]\((?P<address>(?:https?://|#|\.?/)[^()\s]*)\)[^\w\s]{0,3}$")
 OPEN_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*)?>")
@@ -119,10 +122,17 @@ NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
 # The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
-# More login names, for a parameter that follows a hidden credential: whole parts of a name, or its end.
-PARAM_LOGIN = re.compile(
-    r"(?:^|[_.-])(?:auth|authorization|bearer|jwt|otp|pin|pat|sid|session|sessionid|pass|pwd|csrf|nonce|ticket|login|user|username|key)$|(?:password|passwd|passcode|passwort|sshpass)$", re.IGNORECASE
-)
+# More login names, for a parameter that follows a hidden credential: a word of the name, or the end of one.
+LOGIN_WORDS = {
+    "assertion", "auth", "authorization", "bearer", "cookie", "credential", "credentials", "csrf", "dbpass", "dsn", "email", "jwt", "key", "login",
+    "mail", "mnemonic", "nonce", "otp", "pass", "passphrase", "pat", "pin", "pwd", "secret", "secrets", "sig", "signature", "sshpass", "ticket",
+    "token", "user", "username", "userpass",
+}
+LOGIN_ENDS = ("password", "passwords", "passwd", "passcode", "passwort", "apikey", "passkey", "sshkey")
+# WHY apart: session_id is the session itself, while user_id or token_id only names something.
+SESSION_WORDS = {"session", "sessionid", "sessid", "sid", "phpsessid", "jsessionid"}
+# An address of a person or a home folder. The rules that hide these later do not read them encoded.
+PERSONAL = re.compile(r"@|[/\\](?:Users|home)[/\\]")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 # A detected host name with a domain. WHY no space: the macOS computer name is free text, and a dot in it starts no domain.
 QUALIFIED_HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
@@ -195,15 +205,44 @@ def holds_digit(text: str) -> bool:
     return bool(re.search(r"\d", ENCODED_SIGN.sub(" ", text)))
 
 
+
+def is_param(param: str) -> bool:
+    """A name and an equals sign, where the name is made of words. Anything else behind a & can be a part of the password before it."""
+    named = URL_PARAM.match(param)
+    return named is not None and all(NAME_PART.fullmatch(part) for part in re.split(r"[_.\[\]-]", named[0][:-1]))
+
+
 def harmless(text: str) -> bool:
     """A value behind a hidden credential that can stay: without a digit, or one short number or date alone."""
     # WHY no digit at all, and not only no mix of letters and digits: a password can hold any of the signs that part a URL (summer/2024), and then
     # each piece of it is all letters or all digits. A piece without a digit cannot be told from words; the README names that limit.
+    if PERSONAL.search(decoded(text)):
+        return False
     return not holds_digit(text) or bool(SHORT_NUMBER.fullmatch(text))
 
 
 def names_login(name: str) -> bool:
-    return bool(PARAM_LOGIN.search(name)) or hide_param(f"{name}=x") != f"{name}=x"
+    """A parameter name of a credential, a session or a person: password, newPassword, user[pass], token_new, but not token_type."""
+    plain = re.sub(r"[\W_]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)).strip("_").lower()
+    words = set(plain.split("_"))
+    if words & SESSION_WORDS:
+        return True
+    if PARAM_ABOUT.search(f"{plain}="):
+        return False
+    return bool(words & LOGIN_WORDS) or any(word.endswith(LOGIN_ENDS) for word in words) or hide_param(f"{plain}=x") != f"{plain}=x"
+
+
+def decoded(text: str) -> str:
+    # WHY five rounds: each one reads the whole text, and nobody encodes an address that often.
+    for _ in range(5):
+        text = unquote(text)
+    return text
+
+
+def holds_login(text: str) -> bool:
+    """A login name with an equals sign, also inside an address that is encoded more than once."""
+    parts = (part.partition("=") for part in re.split(r"[/?&#;]", decoded(text)))
+    return any(equals and names_login(name) for name, equals, _ in parts)
 
 
 def hide_params(params: list[str]) -> list[str]:
@@ -214,10 +253,10 @@ def hide_params(params: list[str]) -> list[str]:
         name, _, value = param.partition("=")
         # A label inside the value says nothing about the text around it.
         shown = re.sub(r"\[REDACTED(?:[^\[\]]*\])?", "", value)
-        if not URL_PARAM.match(param) or holds_digit(name):
-            # Not a name and a value: it can be a part of the password before it.
+        if not is_param(param):
+            # WHY whole: also the name can be a part of the password.
             out.append("[REDACTED]")
-        elif shown and (not harmless(shown) or names_login(name)):
+        elif shown and (not harmless(shown) or names_login(name) or holds_login(value)):
             out.append(f"{name}=[REDACTED]")
         else:
             out.append(hide_param(param))
@@ -229,13 +268,14 @@ def harmless_address(address: str) -> bool:
     host = re.match(r"https?://[^/?#@]*(?=[/?#]|$)", address)
     # WHY the host is not judged: web01.example.com has digits and is no credential. A login before it (user:password@) is no host here, so the address goes.
     rest = address[host.end() :] if host else address
-    if not host and "://" in address:
+    # WHY the login names are looked for in the whole rest: in an address inside a parameter they are encoded, and a
+    # value can start with a sign that parts the address.
+    if (not host and "://" in address) or holds_login(rest) or hide_param(rest) != rest:
         return False
     for part in re.split(r"[/?&#;]", rest):
         name, equals, value = part.partition("=")
         # A number needs a name (page=2): a part of digits alone (/2024) can be the end of a password.
-        # A login name with an empty value counts too: in PASSWORD=#abc the value starts with a sign that parts the address.
-        if holds_digit(name) or not harmless(value) or (equals and names_login(name)):
+        if holds_digit(name) or not harmless(value) or (equals and not is_param(part)):
             return False
     return True
 
@@ -252,7 +292,7 @@ def split_markup(line: str, value: str) -> tuple[str, str]:
         after = value[tag.end() :]
         # WHY only markup and plain words: other text behind the tag is not clearly outside the value, and it is not read again.
         words = re.sub(r"</?[A-Za-z][A-Za-z0-9]*>", "", after)
-        clear = after.startswith("<") and not holds_digit(words) and "=" not in words and "[REDACTED" not in words
+        clear = after.startswith("<") and not holds_digit(words) and "=" not in decoded(words) and "[REDACTED" not in words
         return value[: tag.start()], tag[0] + (after if clear else "")
     return value, ""
 
@@ -275,7 +315,7 @@ def kept_after(text: str, start: int, query: bool, value: str) -> str:
         if not qualifies(first):
             return markup
         # Before the first name=value a piece is hidden with the value.
-        clear = next((i for i, param in enumerate(params) if URL_PARAM.match(param)), len(params))
+        clear = next((i for i, param in enumerate(params) if is_param(param)), len(params))
         return "".join("&" + param for param in hide_params(params[clear:])) + markup
     # WHY 64: the brackets and the shell word stand right before the key, so a longer look only costs time.
     opener = CRED_OPENER.search(line[-64:])
@@ -630,7 +670,9 @@ NEEDED: dict[re.Pattern[str], tuple[tuple[str, ...], ...]] = {
     YAML_BLOCK: (NAME_HINTS, ("\n",), ("|", ">")),
     AUTHORIZATION: (("authorization",),),
     CURL_LINE: (("curl",),),
-    DOCKER_LINE: (("docker",),),
+    DOCKER_LINE: (("docker",), ("login",)),
+    PERCENT_HOME: (("%2f",),),
+    PERCENT_MAIL: (("%40",),),
 }
 
 
@@ -712,6 +754,8 @@ RULES_AFTER_CRED: list[tuple[str, re.Pattern[str], Callable[[re.Match[str]], str
 # JSON text: a line break or a tab is written \n or \t, so the word after it is glued to the letter n or t and no rule sees where it starts.
 # WHY a string is matched with an optional closing quote: a pattern that fails on a missing one tries again from every escaped quote inside (quadratic).
 JSON_STRING = re.compile(r"\"(?:[^\"\\\x00-\x1f]++|\\.)*+(?P<close>\"?)")
+# A word of the rules whose first letter is also that of an escape (\t, \n, \b), right behind a backslash.
+CUT_WORD = re.compile(r"\\(?:token|npm_|bearer)", re.IGNORECASE)
 JSON_ESCAPE = re.compile(r"\\(?:u(?P<code>[0-9a-fA-F]{4})|(?P<char>.))")
 
 
@@ -760,7 +804,11 @@ def drop_separators(text: str, sep: str, rules: Rules, *, file_terms: bool) -> t
     hid before the separators existed stays hidden."""
     if not sep:
         return text, Counter()
-    out, counts = apply_rules(text.replace(sep, ""), rules.pre)
+    out, counts = text.replace(sep, ""), Counter[str]()
+    # WHY not always: this pass costs as much as the first one. A separator can only cut a word that starts with the letter of the escape, and of the
+    # words that the rules before the names look for these are all. An ssh line is read across its paths, so there it always runs.
+    if CUT_WORD.search(out) or any(kind == "ssh-user" for kind, _, _ in rules.pre):
+        out, counts = apply_rules(out, rules.pre)
     out, term_counts = apply_rules_outside_markers(out, rules.post, None, file_terms=file_terms)
     counts.update(term_counts)
     if rules.leftovers is not None:
@@ -803,11 +851,13 @@ def quote_bare_cards(text: str, kinds: list[str], nonce: str) -> str:
 
 # A letter written as an escape in front of an email address, or any other escape.
 MAIL_ESCAPE = re.compile(r"\\(?:(?P<letter>u[0-9a-fA-F]{4})(?=[A-Za-z0-9._%+-]*+@[A-Za-z0-9])|.)")
+# WHY a cheaper test first: most texts have no such place, and MAIL_ESCAPE needs every JSON string parsed.
+LETTER_BEFORE_MAIL = re.compile(r"\\u[0-9a-fA-F]{4}[A-Za-z0-9._%+-]*+@")
 
 
 def hide_emails(text: str, shield: Shield) -> tuple[str, dict[str, int]]:
     """The email op of the shield. WHY not alone: it reads ren\\u00e9@host from the u on, and the backslash left behind broke the JSON line."""
-    if "@" not in text or "\\u" not in text:
+    if not LETTER_BEFORE_MAIL.search(text):
         return shield.email(text)
     mark = unused_character(text)
     out, hits = shield.email(in_json_strings(text, lambda found: MAIL_ESCAPE.sub(lambda m: mark + m["letter"] if m["letter"] else m[0], found)))
@@ -981,6 +1031,8 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
         ("cred", JOINED, joined_repl),
         ("cred", CRED, cred_keeping_marks),
         ("cred", CRED_ESCAPED, cred_repl),
+        # Once more: what CRED or the core hid up to a ; goes on behind it (password=<value>&amp;<rest>), and only a second run hid that rest.
+        ("cred", JOINED, joined_repl),
         *rules_after_cred(terms[0]),
         ("url", URL_LOGIN, url_login_repl),
         ("url", URL_TOKEN, url_token_repl),
@@ -1276,8 +1328,26 @@ def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, in
     return spans
 
 
-# How much of an encoded copy is looked up first, so that many copies cost no more than one. WHY 45: the shortest hidden key, a header and 16 characters, is longer.
-COPY_START = 45
+def longest_start(copies: set[str]) -> Callable[[str], str]:
+    """A function that gives the longest of the copies that a text starts with, or ""."""
+    # WHY sorted: every copy that starts the text stands before it in this order, and each copy between the two starts with it as well. So only the
+    # last copy before the text and the copies that this one starts with can match. Trying each copy on each text was quadratic with many keys.
+    ordered = sorted(copies)
+    shorter: list[int] = []
+    chain: list[int] = []
+    for i, copy in enumerate(ordered):
+        while chain and not copy.startswith(ordered[chain[-1]]):
+            chain.pop()
+        shorter.append(chain[-1] if chain else -1)
+        chain.append(i)
+
+    def find(text: str) -> str:
+        i = bisect_right(ordered, text) - 1
+        while i >= 0 and not text.startswith(ordered[i]):
+            i = shorter[i]
+        return ordered[i] if i >= 0 else ""
+
+    return find
 
 
 def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
@@ -1312,13 +1382,11 @@ def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
     # WHY the copies: the core also hid a hidden key where the same text holds it URL-encoded. A cut key has no footer, so the copy itself says where it ends.
     first, *rest = text.split("-----BEGIN%20")
     pieces = [first]
-    by_start: dict[str, list[str]] = {}
-    for copy in copies:
-        by_start.setdefault(copy[:COPY_START], []).append(copy)
+    # The longest one, since a cut copy can be the start of a whole one.
+    find = longest_start(copies)
     for part in rest:
         block = "-----BEGIN%20" + part
-        # The longest first: a cut copy can be the start of a whole one.
-        copy = max((c for c in by_start.get(block[:COPY_START], []) if block.startswith(c)), key=len, default="")
+        copy = find(block)
         pieces.append(sentinel(None) + block[len(copy) :] if copy else block)
     return "".join(pieces), kept, hidden
 

@@ -302,9 +302,45 @@ def test_a_second_credential_in_a_url_is_hidden_whatever_its_name(clean: Clean, 
         assert clean(f"GET /a?token={VALUE}&{name}=4711&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
 
 
+
+@pytest.mark.parametrize("name", ["password", "pwd", "token", "api_key", "auth", "jwt", "sid", "login", "email", "client_secret", "PGPASSWORD"])
+@pytest.mark.parametrize("form", ["{}", "user[{}]", "{}[]", "a[b][{}]", "new_{}", "{}_new", "{}-confirm", "db.{}"])
+def test_a_login_name_is_seen_in_every_form(clean: Clean, name: str, form: str) -> None:
+    """The value is a word: only the name tells that it is a credential."""
+    param = form.format(name)
+    out = clean(f"GET /a?token={VALUE}&{param}=correct-horse&page=2\n")
+    assert "correct-horse" not in out and out.endswith("&page=2\n")
+    assert clean(f"[password={VALUE}](https://h.example/a?{param}=correct-horse) x\n") == "[password=[REDACTED]]([REDACTED]) x\n"
+
+
+def test_a_name_in_camel_case_is_seen(clean: Clean) -> None:
+    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id"):
+        assert clean(f"GET /a?token={VALUE}&{name}=correct-horse&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
+    for name in ("token_type", "user_id", "tokenType", "compass", "monkey"):
+        assert clean(f"GET /a?token={VALUE}&{name}=bearer&page=2\n") == f"GET /a?token=[REDACTED]&{name}=bearer&page=2\n"
+
+
+def test_an_encoded_address_or_home_folder_behind_a_credential_is_hidden(clean: Clean) -> None:
+    """The rules that hide these later read plain text only."""
+    for person in ("dana@corp-mail.io", "/Users/dana/notes", "/home/dana"):
+        encoded = quote(person, safe="")
+        assert clean(f"GET /a?token={VALUE}&next={encoded}&page=2\n") == "GET /a?token=[REDACTED]&next=[REDACTED]&page=2\n"
+        assert clean(f"[password={VALUE}](https://h.example/a?next={encoded}) x\n") == "[password=[REDACTED]]([REDACTED]) x\n"
+
+
 def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
     rest = "page=2&sort=asc&compass=north&spin=left&status=200&lang=en-US&q=hello+world&from=2026-12-27"
     assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
+
+
+
+def test_a_piece_of_a_password_with_an_equals_sign_is_hidden(clean: Clean) -> None:
+    """Random letters are no words, so &swV=ab-j can be a part of the password."""
+    for piece in ("swV=ab-j", "iAhaL=x", "wkrFQ=page"):
+        assert clean(f"GET /a?token={VALUE}&page=2&{piece}&sort=asc x\n") == "GET /a?token=[REDACTED]&page=2&[REDACTED]&sort=asc x\n"
+        assert clean(f"GET /a?token={VALUE}&{piece} x\n") == "GET /a?token=[REDACTED] x\n"
+    for kept in ("pageSize=x", "userID=x", "X-Amz-Date=x", "PAGE=x", "redirect_uri=x", "filter[page_name]=x", "sort.by=x"):
+        assert clean(f"GET /a?token={VALUE}&{kept}&sort=asc x\n") == f"GET /a?token=[REDACTED]&{kept}&sort=asc x\n"
 
 
 def test_a_credential_in_the_place_of_a_parameter_name_is_hidden(clean: Clean) -> None:
@@ -347,6 +383,19 @@ def test_a_login_in_a_link_behind_a_credential_is_hidden(clean: Clean) -> None:
     second = "hunter2" * 2
     login = ":".join(["u", second])
     assert second not in clean(f"[password={VALUE}](https://{login}@h.example/a) more\n")
+
+
+
+@pytest.mark.parametrize("name", ["pwd", "jwt", "login", "PGPASSWORD"])
+@pytest.mark.parametrize("rounds", [1, 2, 3])
+def test_an_encoded_login_without_a_digit_is_hidden(clean: Clean, name: str, rounds: int) -> None:
+    nested = f"http://h/?{name}=hunter"
+    for _ in range(rounds):
+        nested = quote(nested, safe="")
+    for address in (f"https://h.example/a?next={nested}", f"/a/{nested}", f"#{nested}"):
+        assert clean(f"[password={VALUE}]({address}) more\n") == "[password=[REDACTED]]([REDACTED]) more\n"
+    assert clean(f"GET /a?token={VALUE}&next={nested}&page=2 x\n") == "GET /a?token=[REDACTED]&next=[REDACTED]&page=2 x\n"
+    assert clean(f"<td>password={VALUE}</td><td>{nested}</td> x\n") == "<td>password=[REDACTED]</td> x\n"
 
 
 
@@ -395,6 +444,26 @@ def test_an_encoded_copy_of_a_cut_key_is_hidden_far_from_it(clean: Clean) -> Non
     far = "A line of prose.\n" * 150
     for key in ("\n".join([begin(), *body()]), f"{begin()}\n{body()[0][:16]}"):
         assert clean(f"{key}\n\n\n{far}curl -d key={quote(key, safe=str())} x\n") == f"{LABEL}\n\n\n{far}curl -d key={LABEL} x\n"
+
+
+
+def test_the_longest_encoded_copy_is_hidden(clean: Clean) -> None:
+    """A cut key can be the start of a whole one, and other keys share its first characters."""
+    lines = body(4)
+    short, whole, other = ("\n".join([begin(), *part]) for part in (lines[:1], [*lines, end()], body(2, seed=9)))
+    copies = "".join(f"curl -d key={quote(key, safe=str())} x\n" for key in (whole, short, other))
+    # WHY the prose: right behind a cut key the copies would count as its next lines.
+    far = "A line of prose.\n" * 150
+    assert clean(f"{short}\n\n\n{whole}\n\n\n{other}\n\n\n{far}{copies}") == f"{LABEL}\n\n\n" * 3 + far + f"curl -d key={LABEL} x\n" * 3
+
+
+def test_many_encoded_copies_of_different_keys_are_linear() -> None:
+    def step(size: int) -> None:
+        # Short keys and many of them: 4,000 at the larger size, where trying each copy on each block shows.
+        keys = [f"{begin(KINDS[3])}\n{b64encode(sha512(str(seed).encode()).digest()).decode()[:20]}\n{end(KINDS[3])}\n" for seed in range(size // 20)]
+        sr.guard_keys("".join(keys) + "".join(f"key={quote(key, safe=str())}\n" for key in keys), "abcdefabcdef")
+
+    assert_linear(step)
 
 
 @pytest.mark.parametrize("param", ["dbPassword=hunter", "password:hunter", "pwd=[REDACTED]hunter", "next=" + quote(quote("http://h/?pwd=hunter", safe=""), safe="")])

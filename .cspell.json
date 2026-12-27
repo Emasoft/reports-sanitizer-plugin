@@ -588,7 +588,13 @@
     "bianchi",
     "mypassword",
     "pstac",
-    "PSTAC"
+    "PSTAC",
+    "dbpass",
+    "userpass",
+    "sshkey",
+    "sessid",
+    "phpsessid",
+    "jsessionid"
   ],
   "overrides": [
     {

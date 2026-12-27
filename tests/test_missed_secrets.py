@@ -153,6 +153,22 @@ def test_a_bare_card_number_in_prose_gets_no_quotes(clean: Cleaner) -> None:
     assert clean(f"cards: {CARD_NUMBER}, [{CARD_NUMBER}] and {CARD_NUMBER}\n") == "cards: [REDACTED CARD], [[REDACTED CARD]] and [REDACTED CARD]\n"
 
 
+
+def test_a_value_behind_an_html_ampersand_is_hidden_in_the_first_run(clean: Cleaner) -> None:
+    """clean() runs twice: before, only the second run joined what stands behind the semicolon."""
+    for rest in ("%3D<br>)", "%26`8FXQEWy5@", "**"):
+        assert clean(f"cookie={FAKE}&next=&amp;{rest} end\n") == "cookie=[REDACTED] end\n"
+    assert clean(f"GET /a?token={FAKE}&amp;page=2 x\n") == "GET /a?token=[REDACTED];page=2 x\n"
+
+
+@pytest.mark.parametrize("word", ["token", "bearer"])
+def test_a_word_cut_by_what_looks_like_an_escape_is_seen(clean: Cleaner, word: str) -> None:
+    """In "C:" + backslash + "token" the t is no tab. The text is also valid JSON, so only the pass without separators sees the word."""
+    sign = " " if word == "bearer" else "="
+    out = clean(f"{QUOTE}see C:{BS}{word}{sign}{FAKE}{QUOTE}\n".replace(BS + QUOTE, QUOTE))
+    assert FAKE not in out
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
