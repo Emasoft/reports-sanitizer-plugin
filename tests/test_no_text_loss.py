@@ -333,6 +333,16 @@ def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
     assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
 
 
+
+def test_a_piece_of_a_password_with_an_equals_sign_is_hidden(clean: Clean) -> None:
+    """Random letters are no words, so &swV=ab-j can be a part of the password."""
+    for piece in ("swV=ab-j", "iAhaL=x", "wkrFQ=page"):
+        assert clean(f"GET /a?token={VALUE}&page=2&{piece}&sort=asc x\n") == "GET /a?token=[REDACTED]&page=2&[REDACTED]&sort=asc x\n"
+        assert clean(f"GET /a?token={VALUE}&{piece} x\n") == "GET /a?token=[REDACTED] x\n"
+    for kept in ("pageSize=x", "userID=x", "X-Amz-Date=x", "PAGE=x", "redirect_uri=x", "filter[page_name]=x", "sort.by=x"):
+        assert clean(f"GET /a?token={VALUE}&{kept}&sort=asc x\n") == f"GET /a?token=[REDACTED]&{kept}&sort=asc x\n"
+
+
 def test_a_credential_in_the_place_of_a_parameter_name_is_hidden(clean: Clean) -> None:
     second = "hunter2" * 2
     assert second not in clean(f"GET /a?token={VALUE}&{second}user=1&page=2 x\n")

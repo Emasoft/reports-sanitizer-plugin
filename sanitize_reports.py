@@ -106,6 +106,9 @@ URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
 CRED_OPENER = re.compile(r"(?P<open>(?:\*\*|[(\[{`])+)(?:(?:export|set|setx|env|declare|local|readonly|const|let|var)[ \t]+|--?)?$")
 CLOSERS = {"(": ")", "[": "]", "{": "}", "`": "`", "**": "**"}
 URL_PARAM = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_]*\])?=")
+# A part of a parameter name as people write them: page, pageSize, userID, Amz, PAGE. WHY judged at all: a password can hold &swV=ab, and random letters
+# rarely have this form.
+NAME_PART = re.compile(r"[a-z]*(?:[A-Z][a-z]+)*(?:ID|URL)?|[A-Z]+")
 # The end of [text](address), with at most three signs after it. WHY three: a longer look at each link would be quadratic on a run of links.
 LINK_END = re.compile(r"\]\((?P<address>(?:https?://|#|\.?/)[^()\s]*)\)[^\w\s]{0,3}$")
 OPEN_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*)?>")
@@ -202,6 +205,13 @@ def holds_digit(text: str) -> bool:
     return bool(re.search(r"\d", ENCODED_SIGN.sub(" ", text)))
 
 
+
+def is_param(param: str) -> bool:
+    """A name and an equals sign, where the name is made of words. Anything else behind a & can be a part of the password before it."""
+    named = URL_PARAM.match(param)
+    return named is not None and all(NAME_PART.fullmatch(part) for part in re.split(r"[_.\[\]-]", named[0][:-1]))
+
+
 def harmless(text: str) -> bool:
     """A value behind a hidden credential that can stay: without a digit, or one short number or date alone."""
     # WHY no digit at all, and not only no mix of letters and digits: a password can hold any of the signs that part a URL (summer/2024), and then
@@ -243,8 +253,8 @@ def hide_params(params: list[str]) -> list[str]:
         name, _, value = param.partition("=")
         # A label inside the value says nothing about the text around it.
         shown = re.sub(r"\[REDACTED(?:[^\[\]]*\])?", "", value)
-        if not URL_PARAM.match(param) or holds_digit(name):
-            # Not a name and a value: it can be a part of the password before it.
+        if not is_param(param):
+            # WHY whole: also the name can be a part of the password.
             out.append("[REDACTED]")
         elif shown and (not harmless(shown) or names_login(name) or holds_login(value)):
             out.append(f"{name}=[REDACTED]")
@@ -263,9 +273,9 @@ def harmless_address(address: str) -> bool:
     if (not host and "://" in address) or holds_login(rest) or hide_param(rest) != rest:
         return False
     for part in re.split(r"[/?&#;]", rest):
-        name, _, value = part.partition("=")
+        name, equals, value = part.partition("=")
         # A number needs a name (page=2): a part of digits alone (/2024) can be the end of a password.
-        if holds_digit(name) or not harmless(value):
+        if holds_digit(name) or not harmless(value) or (equals and not is_param(part)):
             return False
     return True
 
@@ -299,7 +309,7 @@ def kept_after(text: str, start: int, query: bool, value: str) -> str:
         if not qualifies(first):
             return markup
         # Before the first name=value a piece is hidden with the value.
-        clear = next((i for i, param in enumerate(params) if URL_PARAM.match(param)), len(params))
+        clear = next((i for i, param in enumerate(params) if is_param(param)), len(params))
         return "".join("&" + param for param in hide_params(params[clear:])) + markup
     # WHY 64: the brackets and the shell word stand right before the key, so a longer look only costs time.
     opener = CRED_OPENER.search(line[-64:])
