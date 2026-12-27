@@ -350,6 +350,19 @@ def test_a_login_in_a_link_behind_a_credential_is_hidden(clean: Clean) -> None:
 
 
 
+@pytest.mark.parametrize("name", ["pwd", "jwt", "login", "PGPASSWORD"])
+@pytest.mark.parametrize("rounds", [1, 2, 3])
+def test_an_encoded_login_without_a_digit_is_hidden(clean: Clean, name: str, rounds: int) -> None:
+    nested = f"http://h/?{name}=hunter"
+    for _ in range(rounds):
+        nested = quote(nested, safe="")
+    for address in (f"https://h.example/a?next={nested}", f"/a/{nested}", f"#{nested}"):
+        assert clean(f"[password={VALUE}]({address}) more\n") == "[password=[REDACTED]]([REDACTED]) more\n"
+    assert clean(f"GET /a?token={VALUE}&next={nested}&page=2 x\n") == "GET /a?token=[REDACTED]&next=[REDACTED]&page=2 x\n"
+    assert clean(f"<td>password={VALUE}</td><td>{nested}</td> x\n") == "<td>password=[REDACTED]</td> x\n"
+
+
+
 # Not here: a semicolon, since it ends every unquoted value in this tool.
 @pytest.mark.parametrize("sign", ["#", "&", "?", "/"])
 def test_a_second_credential_that_starts_with_a_sign_is_hidden_in_a_link(clean: Clean, sign: str) -> None:
@@ -395,6 +408,26 @@ def test_an_encoded_copy_of_a_cut_key_is_hidden_far_from_it(clean: Clean) -> Non
     far = "A line of prose.\n" * 150
     for key in ("\n".join([begin(), *body()]), f"{begin()}\n{body()[0][:16]}"):
         assert clean(f"{key}\n\n\n{far}curl -d key={quote(key, safe=str())} x\n") == f"{LABEL}\n\n\n{far}curl -d key={LABEL} x\n"
+
+
+
+def test_the_longest_encoded_copy_is_hidden(clean: Clean) -> None:
+    """A cut key can be the start of a whole one, and other keys share its first characters."""
+    lines = body(4)
+    short, whole, other = ("\n".join([begin(), *part]) for part in (lines[:1], [*lines, end()], body(2, seed=9)))
+    copies = "".join(f"curl -d key={quote(key, safe=str())} x\n" for key in (whole, short, other))
+    # WHY the prose: right behind a cut key the copies would count as its next lines.
+    far = "A line of prose.\n" * 150
+    assert clean(f"{short}\n\n\n{whole}\n\n\n{other}\n\n\n{far}{copies}") == f"{LABEL}\n\n\n" * 3 + far + f"curl -d key={LABEL} x\n" * 3
+
+
+def test_many_encoded_copies_of_different_keys_are_linear() -> None:
+    def step(size: int) -> None:
+        # Short keys and many of them: 4,000 at the larger size, where trying each copy on each block shows.
+        keys = [f"{begin(KINDS[3])}\n{b64encode(sha512(str(seed).encode()).digest()).decode()[:20]}\n{end(KINDS[3])}\n" for seed in range(size // 20)]
+        sr.guard_keys("".join(keys) + "".join(f"key={quote(key, safe=str())}\n" for key in keys), "abcdefabcdef")
+
+    assert_linear(step)
 
 
 @pytest.mark.parametrize("param", ["dbPassword=hunter", "password:hunter", "pwd=[REDACTED]hunter", "next=" + quote(quote("http://h/?pwd=hunter", safe=""), safe="")])

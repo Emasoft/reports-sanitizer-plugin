@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -197,12 +198,25 @@ def holds_digit(text: str) -> bool:
 def harmless(text: str) -> bool:
     """A value behind a hidden credential that can stay: without a digit, or one short number or date alone."""
     # WHY no digit at all, and not only no mix of letters and digits: a password can hold any of the signs that part a URL (summer/2024), and then
-    # each piece of it is all letters or all digits. A piece of letters alone cannot be told from a word; the README names that limit.
+    # each piece of it is all letters or all digits. A piece without a digit cannot be told from words; the README names that limit.
     return not holds_digit(text) or bool(SHORT_NUMBER.fullmatch(text))
 
 
 def names_login(name: str) -> bool:
     return bool(PARAM_LOGIN.search(name)) or hide_param(f"{name}=x") != f"{name}=x"
+
+
+def decoded(text: str) -> str:
+    # WHY five rounds: each one reads the whole text, and nobody encodes an address that often.
+    for _ in range(5):
+        text = unquote(text)
+    return text
+
+
+def holds_login(text: str) -> bool:
+    """A login name with an equals sign, also inside an address that is encoded more than once."""
+    parts = (part.partition("=") for part in re.split(r"[/?&#;]", decoded(text)))
+    return any(equals and names_login(name) for name, equals, _ in parts)
 
 
 def hide_params(params: list[str]) -> list[str]:
@@ -216,7 +230,7 @@ def hide_params(params: list[str]) -> list[str]:
         if not URL_PARAM.match(param) or holds_digit(name):
             # Not a name and a value: it can be a part of the password before it.
             out.append("[REDACTED]")
-        elif shown and (not harmless(shown) or names_login(name)):
+        elif shown and (not harmless(shown) or names_login(name) or holds_login(value)):
             out.append(f"{name}=[REDACTED]")
         else:
             out.append(hide_param(param))
@@ -228,13 +242,14 @@ def harmless_address(address: str) -> bool:
     host = re.match(r"https?://[^/?#@]*(?=[/?#]|$)", address)
     # WHY the host is not judged: web01.example.com has digits and is no credential. A login before it (user:password@) is no host here, so the address goes.
     rest = address[host.end() :] if host else address
-    if not host and "://" in address:
+    # WHY the login names are looked for in the whole rest: in an address inside a parameter they are encoded, and a
+    # value can start with a sign that parts the address.
+    if (not host and "://" in address) or holds_login(rest) or hide_param(rest) != rest:
         return False
     for part in re.split(r"[/?&#;]", rest):
-        name, equals, value = part.partition("=")
+        name, _, value = part.partition("=")
         # A number needs a name (page=2): a part of digits alone (/2024) can be the end of a password.
-        # A login name with an empty value counts too: in PASSWORD=#abc the value starts with a sign that parts the address.
-        if holds_digit(name) or not harmless(value) or (equals and names_login(name)):
+        if holds_digit(name) or not harmless(value):
             return False
     return True
 
@@ -251,7 +266,7 @@ def split_markup(line: str, value: str) -> tuple[str, str]:
         after = value[tag.end() :]
         # WHY only markup and plain words: other text behind the tag is not clearly outside the value, and it is not read again.
         words = re.sub(r"</?[A-Za-z][A-Za-z0-9]*>", "", after)
-        clear = after.startswith("<") and not holds_digit(words) and "=" not in words and "[REDACTED" not in words
+        clear = after.startswith("<") and not holds_digit(words) and "=" not in decoded(words) and "[REDACTED" not in words
         return value[: tag.start()], tag[0] + (after if clear else "")
     return value, ""
 
@@ -758,8 +773,26 @@ def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, in
     return spans
 
 
-# How much of an encoded copy is looked up first, so that many copies cost no more than one. WHY 45: the shortest hidden key, a header and 16 characters, is longer.
-COPY_START = 45
+def longest_start(copies: set[str]) -> Callable[[str], str]:
+    """A function that gives the longest of the copies that a text starts with, or ""."""
+    # WHY sorted: every copy that starts the text stands before it in this order, and each copy between the two starts with it as well. So only the
+    # last copy before the text and the copies that this one starts with can match. Trying each copy on each text was quadratic with many keys.
+    ordered = sorted(copies)
+    shorter: list[int] = []
+    chain: list[int] = []
+    for i, copy in enumerate(ordered):
+        while chain and not copy.startswith(ordered[chain[-1]]):
+            chain.pop()
+        shorter.append(chain[-1] if chain else -1)
+        chain.append(i)
+
+    def find(text: str) -> str:
+        i = bisect_right(ordered, text) - 1
+        while i >= 0 and not text.startswith(ordered[i]):
+            i = shorter[i]
+        return ordered[i] if i >= 0 else ""
+
+    return find
 
 
 def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
@@ -794,13 +827,11 @@ def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
     # WHY the copies: the core also hid a hidden key where the same text holds it URL-encoded. A cut key has no footer, so the copy itself says where it ends.
     first, *rest = text.split("-----BEGIN%20")
     pieces = [first]
-    by_start: dict[str, list[str]] = {}
-    for copy in copies:
-        by_start.setdefault(copy[:COPY_START], []).append(copy)
+    # The longest one, since a cut copy can be the start of a whole one.
+    find = longest_start(copies)
     for part in rest:
         block = "-----BEGIN%20" + part
-        # The longest first: a cut copy can be the start of a whole one.
-        copy = max((c for c in by_start.get(block[:COPY_START], []) if block.startswith(c)), key=len, default="")
+        copy = find(block)
         pieces.append(sentinel(None) + block[len(copy) :] if copy else block)
     return "".join(pieces), kept, hidden
 
