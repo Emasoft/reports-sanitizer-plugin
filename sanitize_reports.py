@@ -122,16 +122,14 @@ NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
 # The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
-# More login names, for a parameter that follows a hidden credential. WHY anywhere in the name: accesstoken, clientsecret and loginname are written as
-# one word too. That hides a harmless author or compass as well, as it was before.
-LOGIN_PART = re.compile(r"token|secret|login|logon|user|auth|cookie|cred|pass|pwd|mail|session|signature|bearer|csrf|xsrf|jwt|nonce|ticket|mnemonic|assertion|key")
-# Too short to be looked for inside a word (shipping holds pin): userpin is found by its user, otpvalue is not. The README names that limit.
-LOGIN_WORDS = {"dsn", "otp", "pat", "pin", "sig"}
-# WHY apart: session_id is the session itself, while user_id or token_id only names something.
-SESSION_WORDS = {"session", "sessionid", "sessid", "sid", "phpsessid", "jsessionid"}
-# token_type=bearer and password_length are about a credential and hold none. WHY not the longer list of PARAM_ABOUT: user_name, login_hint and
-# password_hint name a person or help to guess, and a value without a digit has no other rule here.
-MEASURE_WORDS = {"type", "count", "length", "limit", "size", "ttl", "expires", "expiry"}
+# The words of a parameter name that may keep its value behind a hidden credential. WHY a list of harmless words and not of login names: such a list
+# is never complete (pw, usr, accesstoken), and each name it misses shows a value that has no digit. A name with any other word loses its value.
+HARMLESS_WORDS = set(
+    "action align asc by category charset client color compass currency date desc dir direction display encoding end expires fields filter format "
+    "from grant heading height lang language layout length level limit locale medium method mode offset order page per position q query redirect "
+    "region response scope search section size sort sorting source spin start status style tab target theme timezone to top token_type type tz uri "
+    "url utm version view width zoom".split()
+)
 # An address of a person or a home folder. The rules that hide these later do not read them encoded.
 PERSONAL = re.compile(r"@|[/\\](?:Users|home)[/\\]")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
@@ -222,15 +220,10 @@ def harmless(text: str) -> bool:
     return not holds_digit(text) or bool(SHORT_NUMBER.fullmatch(text))
 
 
-def names_login(name: str) -> bool:
-    """A parameter name of a credential, a session or a person: password, newPassword, user[pass], token_new, but not token_type."""
+def is_harmless_name(name: str) -> bool:
+    """A parameter name of harmless words only: page, page_size, redirectUri, filter[lang], and token_type."""
     plain = re.sub(r"[\W_]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)).strip("_").lower()
-    words = set(plain.split("_"))
-    if words & SESSION_WORDS:
-        return True
-    if plain.rpartition("_")[2] in MEASURE_WORDS:
-        return False
-    return bool(words & LOGIN_WORDS) or bool(LOGIN_PART.search(plain)) or hide_param(f"{plain}=x") != f"{plain}=x"
+    return plain in HARMLESS_WORDS or all(word in HARMLESS_WORDS for word in plain.split("_"))
 
 
 def decoded(text: str) -> str:
@@ -240,10 +233,10 @@ def decoded(text: str) -> str:
     return text
 
 
-def holds_login(text: str) -> bool:
-    """A login name with an equals sign, also inside an address that is encoded more than once."""
+def holds_other_name(text: str) -> bool:
+    """A name that is not harmless with an equals sign, also inside an address that is encoded more than once."""
     parts = (part.partition("=") for part in re.split(r"[/?&#;]", decoded(text)))
-    return any(equals and names_login(name) for name, equals, _ in parts)
+    return any(equals and not is_harmless_name(name) for name, equals, _ in parts)
 
 
 def hide_params(params: list[str]) -> list[str]:
@@ -257,7 +250,7 @@ def hide_params(params: list[str]) -> list[str]:
         if not is_param(param):
             # WHY whole: also the name can be a part of the password.
             out.append("[REDACTED]")
-        elif shown and (not harmless(shown) or names_login(name) or holds_login(value)):
+        elif shown and (not harmless(shown) or not is_harmless_name(name) or holds_other_name(value)):
             out.append(f"{name}=[REDACTED]")
         else:
             out.append(hide_param(param))
@@ -269,9 +262,9 @@ def harmless_address(address: str) -> bool:
     host = re.match(r"https?://[^/?#@]*(?=[/?#]|$)", address)
     # WHY the host is not judged: web01.example.com has digits and is no credential. A login before it (user:password@) is no host here, so the address goes.
     rest = address[host.end() :] if host else address
-    # WHY the login names are looked for in the whole rest: in an address inside a parameter they are encoded, and a
+    # WHY the names are looked for in the whole rest: in an address inside a parameter they are encoded, and a
     # value can start with a sign that parts the address.
-    if (not host and "://" in address) or holds_login(rest) or hide_param(rest) != rest:
+    if (not host and "://" in address) or holds_other_name(rest) or hide_param(rest) != rest:
         return False
     for part in re.split(r"[/?&#;]", rest):
         name, equals, value = part.partition("=")

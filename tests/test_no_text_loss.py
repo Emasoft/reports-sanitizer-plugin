@@ -314,9 +314,9 @@ def test_a_login_name_is_seen_in_every_form(clean: Clean, name: str, form: str) 
 
 
 def test_a_name_in_camel_case_is_seen(clean: Clean) -> None:
-    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id", "user_id", "user_name", "userName", "user[name]", "login_hint", "password_hint", "secret_name", "key_file", "accesstoken", "clientsecret", "loginname", "authtoken", "userpin", "mypass", "apikey", "keyvalue"):
+    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id", "user_id", "user_name", "userName", "user[name]", "login_hint", "password_hint", "secret_name", "key_file", "accesstoken", "clientsecret", "loginname", "authtoken", "userpin", "mypass", "apikey", "keyvalue", "pw", "usr", "uid", "otpvalue", "name", "code", "state", "keyword", "password_length", "filter[user]"):
         assert clean(f"GET /a?token={VALUE}&{name}=correct-horse&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
-    for name in ("token_type", "tokenType", "password_length", "client_id", "page_name"):
+    for name in ("token_type", "tokenType", "client", "page", "sortOrder", "filter[lang]", "utm_source"):
         assert clean(f"GET /a?token={VALUE}&{name}=bearer&page=2\n") == f"GET /a?token=[REDACTED]&{name}=bearer&page=2\n"
 
 
@@ -339,7 +339,7 @@ def test_a_piece_of_a_password_with_an_equals_sign_is_hidden(clean: Clean) -> No
     for piece in ("swV=ab-j", "iAhaL=x", "wkrFQ=page"):
         assert clean(f"GET /a?token={VALUE}&page=2&{piece}&sort=asc x\n") == "GET /a?token=[REDACTED]&page=2&[REDACTED]&sort=asc x\n"
         assert clean(f"GET /a?token={VALUE}&{piece} x\n") == "GET /a?token=[REDACTED] x\n"
-    for kept in ("pageSize=x", "pageID=x", "X-Amz-Date=x", "PAGE=x", "redirect_uri=x", "filter[page_name]=x", "sort.by=x"):
+    for kept in ("pageSize=x", "sortOrder=x", "Sort-Date=x", "PAGE=x", "redirect_uri=x", "filter[page_size]=x", "sort.by=x"):
         assert clean(f"GET /a?token={VALUE}&{kept}&sort=asc x\n") == f"GET /a?token=[REDACTED]&{kept}&sort=asc x\n"
 
 
