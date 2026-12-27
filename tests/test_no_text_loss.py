@@ -310,7 +310,19 @@ def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
 def test_a_credential_in_the_place_of_a_parameter_name_is_hidden(clean: Clean) -> None:
     second = "hunter2" * 2
     assert second not in clean(f"GET /a?token={VALUE}&{second}user=1&page=2 x\n")
-    assert clean(f"GET /a?token={VALUE}&utm_source2=x&page=2 x\n") == "GET /a?token=[REDACTED]&utm_source2=x&page=2 x\n"
+    assert clean(f"GET /a?token={VALUE}&utm_source=x&page=2 x\n") == "GET /a?token=[REDACTED]&utm_source=x&page=2 x\n"
+
+
+def test_a_second_credential_with_signs_leaves_no_piece(clean: Clean) -> None:
+    """Every sign that parts a URL can stand in a password, and each piece between them looks harmless alone."""
+    for second in ("Ab3d/Ef5g/Hi7j", "Ab3d&Ef5g=Hi7j", "abc%4Babc", "Ab3d#Ef5g?Hi7j"):
+        for text in (f"[password={VALUE}](https://h.example/a#{second}) x\n", f"[password={VALUE}](/a?q={second}) x\n", f"GET /a?token={VALUE}&q={second} x\n"):
+            out = clean(text)
+            assert not any(piece in out for piece in ("Ab3d", "Ef5g", "4Bab")), out
+
+
+def test_encoded_words_stay_behind_a_credential(clean: Clean) -> None:
+    assert clean(f"GET /a?token={VALUE}&q=hello%20world%21&page=2 x\n") == "GET /a?token=[REDACTED]&q=hello%20world%21&page=2 x\n"
 
 
 @pytest.mark.parametrize(
@@ -388,12 +400,13 @@ def test_what_is_no_link_is_hidden_with_the_value(clean: Clean, key: str) -> Non
 @pytest.mark.parametrize("key", ["password", "cookie"])
 def test_credential_in_the_address_of_a_link_is_hidden(clean: Clean, key: str) -> None:
     text = f"[{key}={VALUE}](https://h/a?token={VALUE}&pwd=hunter&page=2)\n"
-    assert clean(text) == f"[{key}=[REDACTED]](https://h/a?token=[REDACTED]&pwd=[REDACTED]&page=2)\n"
+    # The whole address goes: judged piece by piece, a password with signs in it kept some of its pieces.
+    assert clean(text) == f"[{key}=[REDACTED]]([REDACTED])\n"
 
 
 def test_piece_of_a_password_in_the_address_of_a_link_is_hidden(clean: Clean) -> None:
     text = f"[cookie={VALUE}](https://h/a?pwd=$NW9&uz9SSk2M&page=2)\n"
-    assert clean(text) == "[cookie=[REDACTED]](https://h/a?pwd=[REDACTED]&[REDACTED]&page=2)\n"
+    assert clean(text) == "[cookie=[REDACTED]]([REDACTED])\n"
 
 
 @pytest.mark.parametrize("key", ["password", "cookie"])

@@ -116,7 +116,7 @@ PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
 # More login names, for a parameter that follows a hidden credential: whole parts of a name, or its end.
 PARAM_LOGIN = re.compile(
-    r"(?:^|[_.-])(?:auth|authorization|bearer|jwt|otp|pin|pat|sid|session|sessionid|pass|pwd|csrf|nonce|ticket)$|(?:password|passwd|passcode|passwort|sshpass)$", re.IGNORECASE
+    r"(?:^|[_.-])(?:auth|authorization|bearer|jwt|otp|pin|pat|sid|session|sessionid|pass|pwd|csrf|nonce|ticket|login|user|username|key)$|(?:password|passwd|passcode|passwort|sshpass)$", re.IGNORECASE
 )
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 # A detected host name with a domain. WHY no space: the macOS computer name is free text, and a dot in it starts no domain.
@@ -185,54 +185,59 @@ def hide_param(param: str) -> str:
     return param if not value or re.fullmatch(r"\[REDACTED(?:[^\[\]]*\])?", value) else f"{name}=[REDACTED]"
 
 
-def hide_params(params: list[str], *, hidden: bool) -> list[str]:
-    """URL parameters, judged one by one. hidden: a credential was hidden before them."""
+def mixes(text: str) -> bool:
+    """Letters and digits together. Page numbers, dates and words do not mix; most passwords, ids and hashes do."""
+    # WHY only encoded signs are left out: hello%20world mixes nothing, but %4B in a password is no encoded letter, since nobody encodes those.
+    plain = re.sub(r"%(?:25)*(?:2[0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|7[B-Eb-e])", " ", text)
+    return bool(re.search(r"[A-Za-z]", plain) and re.search(r"\d", plain))
+
+
+def names_login(name: str) -> bool:
+    return bool(PARAM_LOGIN.search(name)) or hide_param(f"{name}=x") != f"{name}=x"
+
+
+def hide_params(params: list[str]) -> list[str]:
+    """The parameters of a URL behind a hidden credential, judged one by one."""
+    # WHY so strict, where a harmless id goes too: main hid all of this, no other rule looks behind a &, and a password can hold any of the signs that
+    # part a URL, so that each piece of it looks harmless when only 8 characters count.
     out = []
     for param in params:
-        # WHY only name=value: anything else behind a & can be a part of the password before it.
-        kept = hide_param(param) if URL_PARAM.match(param) or not hidden else "[REDACTED]"
         name, _, value = param.partition("=")
-        # WHY more names, and any value that reads as a credential, once one was hidden: no other rule looks behind a &, and before, everything here was hidden.
-        if hidden and kept == param and value and "[REDACTED" not in value and (qualifies(value) or PARAM_LOGIN.search(name)):
-            kept = f"{name}=[REDACTED]"
-        # A password with an equals sign in it: its start stands where a name does.
-        if hidden and any(qualifies(part) for part in re.split(r"[_.\[\]-]", name)):
-            kept = "[REDACTED]"
-        out.append(kept)
-        hidden = hidden or "[REDACTED" in kept
+        if not URL_PARAM.match(param) or mixes(name):
+            # Not a name and a value: it can be a part of the password before it.
+            out.append("[REDACTED]")
+        elif value and "[REDACTED" not in value and (mixes(value) or names_login(name)):
+            out.append(f"{name}=[REDACTED]")
+        else:
+            out.append(hide_param(param))
     return out
 
 
-def hide_pieces(address: str) -> str:
-    """A link address behind a hidden value, without the pieces that read as a credential: main hid all of it, and no other rule reads it again."""
-    host = re.match(r"https?://[^/?#]*", address)
-    start = host.end() if host else 0
-    path, mark, query = address[start:].partition("?")
-
-    def clear(piece: re.Match[str]) -> str:
-        # WHY decoded: an encoded & or = joins two pieces into one that has no sign between them.
-        parts = re.split(r"[/?&=#;,:\s]", unquote(unquote(piece[0])))
-        return "[REDACTED]" if any(qualifies(part) for part in parts) else piece[0]
-
-    kept = "&".join(hide_params(query.split("&"), hidden=True)) if mark else ""
-    # The host is judged for a login only: a name such as web01.example.com reads as a credential and is none.
-    login = "[REDACTED]" if "@" in address[:start] else address[:start]
-    return login + re.sub(r"[^/?&=#;,\[\]]+", clear, path) + mark + re.sub(r"[^/?&=#;,\[\]]+", clear, kept)
+def harmless_address(address: str) -> bool:
+    """A link address that holds no credential: none of its parts mixes letters and digits, and none stands under the name of a login."""
+    host = re.match(r"https?://[^/?#@]*(?=[/?#]|$)", address)
+    # WHY the host is not judged: web01.example.com mixes them and is none. A login before it (user:password@) is no host here, so the address goes.
+    rest = address[host.end() :] if host else address
+    if not host and "://" in address:
+        return False
+    parts = re.split(r"[/?&#;]", rest)
+    pairs = [part.partition("=") for part in parts]
+    return not any(mixes(name) or mixes(value) or (value and names_login(name)) for name, _, value in pairs)
 
 
 def split_markup(line: str, value: str) -> tuple[str, str]:
     """Cut the end of a Markdown link or of an HTML element off an unquoted value. line: what stands before the key on its line."""
     link = LINK_END.search(value)
     if link and line.count("[") > line.count("]") and qualifies(value[: link.start()]):
-        # The address is judged on its own: it can hold a credential, also a short one in its query.
-        address = hide_pieces(CRED.sub(cred_repl, link["address"]))
+        address = link["address"] if harmless_address(link["address"]) else "[REDACTED]"
         return value[: link.start()], f"]({address})" + value[link.end("address") + 1 :]
     opened = {tag.lower() for tag in OPEN_TAG.findall(line)}
     tag = next((tag for tag in CLOSE_TAG.finditer(value) if tag["name"].lower() in opened), None)
     if tag and qualifies(value[: tag.start()]):
         after = value[tag.end() :]
-        # WHY only markup without a credential: other text behind the tag is not clearly outside the value, and it is not read again.
-        clear = after.startswith("<") and not CRED.search(after) and not any(qualifies(part) for part in re.split(r"[<>=&;]", after))
+        # WHY only markup and plain words: other text behind the tag is not clearly outside the value, and it is not read again.
+        words = re.sub(r"</?[A-Za-z][A-Za-z0-9]*>", "", after)
+        clear = after.startswith("<") and not mixes(words) and "=" not in words and "[REDACTED" not in words
         return value[: tag.start()], tag[0] + (after if clear else "")
     return value, ""
 
@@ -250,7 +255,7 @@ def kept_after(text: str, start: int, query: bool, value: str) -> str:
             return markup
         # Before the first name=value a piece is hidden with the value.
         clear = next((i for i, param in enumerate(params) if URL_PARAM.match(param)), len(params))
-        return "".join("&" + param for param in hide_params(params[clear:], hidden=True)) + markup
+        return "".join("&" + param for param in hide_params(params[clear:])) + markup
     # WHY 64: the brackets and the shell word stand right before the key, so a longer look only costs time.
     opener = CRED_OPENER.search(line[-64:])
     marks = re.findall(r"\*\*|.", opener["open"]) if opener else []
