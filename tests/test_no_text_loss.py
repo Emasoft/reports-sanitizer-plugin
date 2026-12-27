@@ -314,9 +314,9 @@ def test_a_login_name_is_seen_in_every_form(clean: Clean, name: str, form: str) 
 
 
 def test_a_name_in_camel_case_is_seen(clean: Clean) -> None:
-    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id", "user_id", "user_name", "userName", "user[name]", "login_hint", "password_hint", "secret_name", "key_file", "accesstoken", "clientsecret", "loginname", "authtoken", "userpin", "mypass", "apikey", "keyvalue", "pw", "usr", "uid", "otpvalue", "name", "code", "state", "keyword", "password_length", "filter[user]"):
+    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id", "user_id", "user_name", "userName", "user[name]", "login_hint", "password_hint", "secret_name", "key_file", "accesstoken", "clientsecret", "loginname", "authtoken", "userpin", "mypass", "apikey", "keyvalue", "pw", "usr", "uid", "otpvalue", "name", "code", "state", "keyword", "password_length", "filter[user]", "from", "to", "client", "source"):
         assert clean(f"GET /a?token={VALUE}&{name}=correct-horse&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
-    for name in ("token_type", "tokenType", "client", "page", "sortOrder", "filter[lang]", "utm_source"):
+    for name in ("token_type", "tokenType", "page", "sortOrder", "filter[lang]", "utm_source"):
         assert clean(f"GET /a?token={VALUE}&{name}=bearer&page=2\n") == f"GET /a?token=[REDACTED]&{name}=bearer&page=2\n"
 
 
@@ -329,7 +329,7 @@ def test_an_encoded_address_or_home_folder_behind_a_credential_is_hidden(clean: 
 
 
 def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
-    rest = "page=2&sort=asc&heading=north&spin=left&status=200&lang=en-US&q=hello+world&from=2026-12-27"
+    rest = "page=2&sort=asc&heading=north&spin=left&status=200&lang=en-US&q=hello+world&date=2026-12-27"
     assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
 
 
@@ -423,9 +423,9 @@ def test_a_second_credential_in_parts_of_letters_and_digits_leaves_no_digits(cle
 
 def test_a_short_number_or_a_date_behind_a_credential_stays(clean: Clean) -> None:
     """Three digits: four can be a PIN."""
-    for kept in ("page=2", "limit=100", "zoom=1.5", "from=2026-12-27", "page=2#top"):
+    for kept in ("page=2", "limit=100", "zoom=1.5", "date=2026-12-27", "page=2#top"):
         assert clean(f"(GET /a?token={VALUE}&{kept}) x\n") == f"(GET /a?token=[REDACTED]&{kept}) x\n"
-    for hidden in ("year=2024", "port=8080", "page=2#4711", "page=2.4711", "from=2026-12-275", "page=2!summer"):
+    for hidden in ("year=2024", "port=8080", "page=2#4711", "page=2.4711", "date=2026-12-275", "page=2!summer"):
         name = hidden.partition("=")[0]
         assert clean(f"GET /a?token={VALUE}&{hidden} x\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED] x\n"
 

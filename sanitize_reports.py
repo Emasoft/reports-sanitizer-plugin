@@ -123,12 +123,13 @@ PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|
 # The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
 # The words of a parameter name that may keep its value behind a hidden credential. WHY a list of harmless words and not of login names: such a list
-# is never complete (pw, usr, accesstoken), and each name it misses shows a value that has no digit. A name with any other word loses its value.
+# is never complete (pw, usr, accesstoken), and each name it misses shows a value that has no digit. A name with any other word loses its value. Not here: from, to,
+# source and client, which often name a person or an account.
 HARMLESS_WORDS = set(
-    "action align asc by category charset client color compass currency date desc dir direction display encoding end expires fields filter format "
-    "from grant heading height lang language layout length level limit locale medium method mode offset order page per position q query redirect "
-    "region response scope search section size sort sorting source spin start status style tab target theme timezone to top token_type type tz uri "
-    "url utm version view width zoom".split()
+    "action align asc by category charset color compass currency date desc dir direction display encoding end expires fields filter format "
+    "grant heading height lang language layout length level limit locale medium method mode offset order page per position q query redirect "
+    "region response scope search section size sort sorting spin start status style tab target theme timezone top token_type type tz uri "
+    "url utm_source version view width zoom".split()
 )
 # An address of a person or a home folder. The rules that hide these later do not read them encoded.
 PERSONAL = re.compile(r"@|[/\\](?:Users|home)[/\\]")
