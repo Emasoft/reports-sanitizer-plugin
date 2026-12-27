@@ -131,6 +131,9 @@ LOGIN_WORDS = {
 LOGIN_ENDS = ("password", "passwords", "passwd", "passcode", "passwort", "apikey", "passkey", "sshkey")
 # WHY apart: session_id is the session itself, while user_id or token_id only names something.
 SESSION_WORDS = {"session", "sessionid", "sessid", "sid", "phpsessid", "jsessionid"}
+# token_type=bearer and password_length are about a credential and hold none. WHY not the longer list of PARAM_ABOUT: user_name, login_hint and
+# password_hint name a person or help to guess, and a value without a digit has no other rule here.
+MEASURE_WORDS = {"type", "count", "length", "limit", "size", "ttl", "expires", "expiry"}
 # An address of a person or a home folder. The rules that hide these later do not read them encoded.
 PERSONAL = re.compile(r"@|[/\\](?:Users|home)[/\\]")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
@@ -227,7 +230,7 @@ def names_login(name: str) -> bool:
     words = set(plain.split("_"))
     if words & SESSION_WORDS:
         return True
-    if PARAM_ABOUT.search(f"{plain}="):
+    if plain.rpartition("_")[2] in MEASURE_WORDS:
         return False
     return bool(words & LOGIN_WORDS) or any(word.endswith(LOGIN_ENDS) for word in words) or hide_param(f"{plain}=x") != f"{plain}=x"
 
