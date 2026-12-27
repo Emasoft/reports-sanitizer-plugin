@@ -12,7 +12,14 @@ import time
 from pathlib import Path
 
 import pytest
-from test_gitignore_audit import SCRIPT, SHIELD_ONLY, SUBPROCESS_TIMEOUT_S, git, make_repo, run
+from test_gitignore_audit import (
+    SCRIPT,
+    SHIELD_ONLY,
+    SUBPROCESS_TIMEOUT_S,
+    git,
+    make_repo,
+    run,
+)
 
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 WAIT_S = 60
