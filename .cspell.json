@@ -564,7 +564,13 @@
     "signum",
     "passwort",
     "sshpass",
-    "REDISCLI"
+    "REDISCLI",
+    "dbpass",
+    "userpass",
+    "sshkey",
+    "sessid",
+    "phpsessid",
+    "jsessionid"
   ],
   "overrides": [
     {

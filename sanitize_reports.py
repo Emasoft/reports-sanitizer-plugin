@@ -119,10 +119,17 @@ NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
 # The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
-# More login names, for a parameter that follows a hidden credential: whole parts of a name, or its end.
-PARAM_LOGIN = re.compile(
-    r"(?:^|[_.-])(?:auth|authorization|bearer|jwt|otp|pin|pat|sid|session|sessionid|pass|pwd|csrf|nonce|ticket|login|user|username|key)$|(?:password|passwd|passcode|passwort|sshpass)$", re.IGNORECASE
-)
+# More login names, for a parameter that follows a hidden credential: a word of the name, or the end of one.
+LOGIN_WORDS = {
+    "assertion", "auth", "authorization", "bearer", "cookie", "credential", "credentials", "csrf", "dbpass", "dsn", "email", "jwt", "key", "login",
+    "mail", "mnemonic", "nonce", "otp", "pass", "passphrase", "pat", "pin", "pwd", "secret", "secrets", "sig", "signature", "sshpass", "ticket",
+    "token", "user", "username", "userpass",
+}
+LOGIN_ENDS = ("password", "passwords", "passwd", "passcode", "passwort", "apikey", "passkey", "sshkey")
+# WHY apart: session_id is the session itself, while user_id or token_id only names something.
+SESSION_WORDS = {"session", "sessionid", "sessid", "sid", "phpsessid", "jsessionid"}
+# An address of a person or a home folder. The rules that hide these later do not read them encoded.
+PERSONAL = re.compile(r"@|[/\\](?:Users|home)[/\\]")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 # A detected host name with a domain. WHY no space: the macOS computer name is free text, and a dot in it starts no domain.
 QUALIFIED_HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
@@ -199,11 +206,20 @@ def harmless(text: str) -> bool:
     """A value behind a hidden credential that can stay: without a digit, or one short number or date alone."""
     # WHY no digit at all, and not only no mix of letters and digits: a password can hold any of the signs that part a URL (summer/2024), and then
     # each piece of it is all letters or all digits. A piece without a digit cannot be told from words; the README names that limit.
+    if PERSONAL.search(decoded(text)):
+        return False
     return not holds_digit(text) or bool(SHORT_NUMBER.fullmatch(text))
 
 
 def names_login(name: str) -> bool:
-    return bool(PARAM_LOGIN.search(name)) or hide_param(f"{name}=x") != f"{name}=x"
+    """A parameter name of a credential, a session or a person: password, newPassword, user[pass], token_new, but not token_type."""
+    plain = re.sub(r"[\W_]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)).strip("_").lower()
+    words = set(plain.split("_"))
+    if words & SESSION_WORDS:
+        return True
+    if PARAM_ABOUT.search(f"{plain}="):
+        return False
+    return bool(words & LOGIN_WORDS) or any(word.endswith(LOGIN_ENDS) for word in words) or hide_param(f"{plain}=x") != f"{plain}=x"
 
 
 def decoded(text: str) -> str:

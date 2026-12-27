@@ -302,6 +302,32 @@ def test_a_second_credential_in_a_url_is_hidden_whatever_its_name(clean: Clean, 
         assert clean(f"GET /a?token={VALUE}&{name}=4711&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
 
 
+
+@pytest.mark.parametrize("name", ["password", "pwd", "token", "api_key", "auth", "jwt", "sid", "login", "email", "client_secret", "PGPASSWORD"])
+@pytest.mark.parametrize("form", ["{}", "user[{}]", "{}[]", "a[b][{}]", "new_{}", "{}_new", "{}-confirm", "db.{}"])
+def test_a_login_name_is_seen_in_every_form(clean: Clean, name: str, form: str) -> None:
+    """The value is a word: only the name tells that it is a credential."""
+    param = form.format(name)
+    out = clean(f"GET /a?token={VALUE}&{param}=correct-horse&page=2\n")
+    assert "correct-horse" not in out and out.endswith("&page=2\n")
+    assert clean(f"[password={VALUE}](https://h.example/a?{param}=correct-horse) x\n") == "[password=[REDACTED]]([REDACTED]) x\n"
+
+
+def test_a_name_in_camel_case_is_seen(clean: Clean) -> None:
+    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id"):
+        assert clean(f"GET /a?token={VALUE}&{name}=correct-horse&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
+    for name in ("token_type", "user_id", "tokenType", "compass", "monkey"):
+        assert clean(f"GET /a?token={VALUE}&{name}=bearer&page=2\n") == f"GET /a?token=[REDACTED]&{name}=bearer&page=2\n"
+
+
+def test_an_encoded_address_or_home_folder_behind_a_credential_is_hidden(clean: Clean) -> None:
+    """The rules that hide these later read plain text only."""
+    for person in ("dana@corp-mail.io", "/Users/dana/notes", "/home/dana"):
+        encoded = quote(person, safe="")
+        assert clean(f"GET /a?token={VALUE}&next={encoded}&page=2\n") == "GET /a?token=[REDACTED]&next=[REDACTED]&page=2\n"
+        assert clean(f"[password={VALUE}](https://h.example/a?next={encoded}) x\n") == "[password=[REDACTED]]([REDACTED]) x\n"
+
+
 def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
     rest = "page=2&sort=asc&compass=north&spin=left&status=200&lang=en-US&q=hello+world&from=2026-12-27"
     assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
