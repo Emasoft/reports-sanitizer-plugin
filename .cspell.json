@@ -594,7 +594,14 @@
     "sshkey",
     "sessid",
     "phpsessid",
-    "jsessionid"
+    "jsessionid",
+    "clientsecret",
+    "loginname",
+    "authtoken",
+    "userpin",
+    "mypass",
+    "otpvalue",
+    "keyvalue"
   ],
   "overrides": [
     {
