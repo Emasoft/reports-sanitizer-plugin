@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -67,7 +68,7 @@ TOKENS = re.compile(
 # A Bearer value must contain a digit, otherwise prose such as "Bearer authentication" would match.
 # WHY [ \t]+ and not \s+ between Bearer and the value (TRDD-L1I0FP5T, same fix as janitor 9c9a2b30): \s crossed line breaks, so a path or a name at the start of the next line was masked and the two lines were joined. Accepted miss: a real token wrapped onto the next line after "Bearer" stays visible.
 BEARER = re.compile(r"\b(Bearer)[ \t]+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
-SSH = re.compile(r"(?:ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-nistp\d+)\s+AAAA[A-Za-z0-9+/=]+")
+SSH = re.compile(r"(?:ssh-rsa|ssh-ed25519|ssh-dss|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+AAAA[A-Za-z0-9+/=]+")
 # WHY the key quote group allows an escaped quote and the val group has a JSON-escaped literal first (TRDD-W8HNAI93, Emasoft/reports-sanitizer-plugin#2): inside a JSONL string a quoted value is written \"...\", and the plain-quote alternatives never matched it, so it stayed visible. The key group never captures a lone backslash.
 CRED = re.compile(
     # WHY {0,32} and not *: the unbounded repeat backtracked quadratically on one long line of _ or - joined runs (16 KB took 14 s). 32 segments keep every
@@ -96,7 +97,7 @@ PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9
 # WHY search the fixed separator first: an unbounded scheme prefix can backtrack quadratically on long dotted chains, a cap can miss long schemes,
 # and a lookbehind was tested and stopped hiding the credential. Scan backward instead: scheme runs are disjoint between separators, and login
 # candidates cannot scan across a second separator because slash ends them. This preserves the ASCII scheme and Unicode word-boundary grammar.
-URL_LOGIN = re.compile(rf"://[^/\s:@\"\x27]+:(?P<password>{PROTECT.pattern}|[^/\s@\"\x27]+)@")
+URL_LOGIN = re.compile(rf"://[^/\s:@\"\x27]*:(?P<password>{PROTECT.pattern}|[^/\s@\"\x27]+)@")
 URL_PORT_QUERY = re.compile(r"[0-9]{1,5}\?[^#=]*=")
 URL_SCHEME_CHAR = re.compile(r"[A-Za-z0-9+.-]")
 URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
@@ -256,6 +257,12 @@ def split_markup(line: str, value: str) -> tuple[str, str]:
     return value, ""
 
 
+def name_start(text: str, at: int) -> int:
+    """Where the name begins that goes on, or ends, at this place. WHY 200: a longer name is none."""
+    low = max(0, at - 200)
+    return low + len(text[low:at].rstrip(NAME_CHARACTERS))
+
+
 def kept_after(text: str, start: int, query: bool, value: str) -> str:
     """The end of an unquoted value that is not a part of it: the next URL parameters, or closing brackets. "" when the value is hidden whole.
     start: where the key begins; query: an equals sign follows it; value: as written, or with a parked marker for the start that the core hid."""
@@ -273,11 +280,13 @@ def kept_after(text: str, start: int, query: bool, value: str) -> str:
     # WHY 64: the brackets and the shell word stand right before the key, so a longer look only costs time.
     opener = CRED_OPENER.search(line[-64:])
     marks = re.findall(r"\*\*|.", opener["open"]) if opener else []
+    # The sign that ends a sentence behind the bracket is no part of the value either.
+    body = value[:-1] if value.endswith((".", ":", "!", "?")) else value
     for first_mark in range(len(marks)):
         closing = "".join(CLOSERS[mark] for mark in reversed(marks[first_mark:]))
         # WHY the count: a bracket that was opened inside the value is a part of it.
-        if value.endswith(closing) and all(value.count(CLOSERS[mark]) > value.count(mark) for mark in marks[first_mark:] if mark in "([{"):
-            return (closing if qualifies(value.removesuffix(closing)) else "") + markup
+        if body.endswith(closing) and all(body.count(CLOSERS[mark]) > body.count(mark) for mark in marks[first_mark:] if mark in "([{"):
+            return (closing + value[len(body) :] if qualifies(body.removesuffix(closing)) else "") + markup
     return markup
 
 
@@ -287,7 +296,7 @@ def cred_repl(m: re.Match[str]) -> str:
     if val.startswith("\\\""):
         # WHY a JSON-escaped literal keeps its \" pair (TRDD-W8HNAI93, Emasoft/reports-sanitizer-plugin#2): the value sits inside a JSON string, so dropping the escape would end the string early. inner = val[2:-2] makes a second run a fixed point (it starts with [REDACTED).
         inner = val[2:-2]
-        if inner.startswith("[REDACTED") or inner[0] in "$<{":
+        if kept_value(inner, m.string, m.start("val") + 2):
             return m.group(0)
         return f"{pre}\\\"[REDACTED]\\\""
     quoted = val[0] in "\"\x27"
@@ -299,7 +308,7 @@ def cred_repl(m: re.Match[str]) -> str:
         tail = val[len(inner) :]
         if not inner:
             return m.group(0)
-    if inner.startswith("[REDACTED") or inner[0] in "$<{":
+    if kept_value(inner, m.string, m.start("val") + quoted):
         return m.group(0)
     if not quoted and not (re.search(r"[A-Za-z]", inner) and re.search(r"\d", inner)):
         return m.group(0)
@@ -308,6 +317,502 @@ def cred_repl(m: re.Match[str]) -> str:
     query = m.group("pre").endswith("=") and not m.group("q")
     kept = "" if quoted else kept_after(m.string, m.start(), query, inner)
     return f"{pre}{q}[REDACTED]{q}{kept}{tail}"
+
+
+# The forms of issue 13. WHY new rules beside CRED and not inside it: what CRED hid stays as it was, and each new form hides only a value that
+# qualifies (8 or more characters with a letter and a digit), also when it is quoted.
+ANY_LABEL = re.compile(PROTECT.pattern + r"|\[REDACTED-[0-9a-f]{12}-\d+\]|\[JANITOR-REDACTED:[^\]\s]*\]")
+# A value that starts with $, { or < (and %NAME% for the new forms) is a placeholder only in these forms.
+DOLLAR_FORM = re.compile(r"\$(?:(?i:env):[A-Za-z_]\w*+|(?P<name>[A-Za-z_]\w*+)|\{[^{}\r\n]*+\}|\([^()\r\n]*+\))")
+BRACE_FORM = re.compile(r"\{\{[^{}\r\n]*+\}\}|\{[A-Za-z_]\w*+(?:\.[A-Za-z_]\w*+|\[\w*+\])*+\}")
+ANGLE_FORM = re.compile(r"<[^<>\r\n]*+>")
+PERCENT_FORM = re.compile(r"%[A-Za-z_]\w*+%")
+PLACEHOLDER_FORMS = {"$": DOLLAR_FORM, "{": BRACE_FORM, "<": ANGLE_FORM, "%": PERCENT_FORM}
+
+
+DIGIT = re.compile(r"\d")
+
+
+def qualifies_bare(value: str) -> bool:
+    """qualifies() on the value without the labels in it: a label is not hidden again."""
+    # The cheap test first: taking labels out never adds a digit.
+    if len(value) < 8 or not DIGIT.search(value):
+        return False
+    bare = ANY_LABEL.sub("", value)
+    return len(bare) >= 8 and bool(re.search(r"[A-Za-z]", bare)) and bool(DIGIT.search(bare))
+
+
+def is_placeholder(value: str, text: str, at: int) -> bool:
+    """Whether value, which starts at text[at], is one of the placeholder forms. The form may go on past the value (<your key> is cut at its space)."""
+    form = PLACEHOLDER_FORMS.get(value[:1])
+    found = form.match(text, at) if form else None
+    if found is None or any(c.isalnum() for c in text[found.end() : at + len(value)]):
+        return False
+    if value[0] == "<":
+        body = found.group(0)[1:-1]
+        # <password1> is a placeholder too: lower-case letters and at most two digits.
+        return any(c in " -_" for c in body) or not any(c.isdigit() for c in body) or re.fullmatch(r"[a-z]++\d{0,2}", body) is not None
+    name = found.groupdict().get("name")
+    # $ecretPass1 is a password, $name1 and $HOME are variables.
+    return name is None or not (re.search(r"[a-z]", name) and re.search(r"[A-Z]", name) and re.search(r"\d", name))
+
+
+def kept_value(value: str, text: str, at: int) -> bool:
+    """For the CRED rules: a label, a placeholder, or a value that starts like one and does not qualify, stays."""
+    if value.startswith("[REDACTED"):
+        return True
+    return value[0] in "$<{" and (is_placeholder(value, text, at) or not qualifies_bare(value))
+
+
+# A name right after an escape of a JSON string and its separator (add_separators), and an escaped line break or tab that ends a value.
+AFTER_ESCAPE = re.compile(r"\\(?:[ntrbf]|u[0-9a-fA-F]{4})[\ue000-\uf8ff]\Z")
+ESCAPED_BREAK = re.compile(r"\\(?:[nrt]|u000[9aAdD])(?=[\ue000-\uf8ff]|\Z)")
+
+
+def kept_behind(m: re.Match[str], value: str, query: bool = False) -> str:
+    """kept_after for a match that can start inside a name (the PASS of DB_PASS)."""
+    start = name_start(m.string, m.start())
+    # A Markdown mark that closes right after the name (**Password:** x) opens nothing around the value.
+    for mark in ("**", "`"):
+        if m.string.endswith(mark, 0, start) and mark in m.group("pre"):
+            start -= len(mark)
+    return kept_after(m.string, start, query, value)
+
+
+def cred_keeping_marks(m: re.Match[str]) -> str:
+    """cred_repl, but the Markdown marks around an unquoted value (**value**, `value`) stay around the label."""
+    # WHY the value ends at an escaped line break only here: CRED could not see a name glued to the escape letter before the separators, so
+    # nothing it hid is shown, and the next line of the JSON string stays. A name with a prefix (nDB_PASSWORD) was seen and is left as it was.
+    # The first test is cheap: a separator is a private-use character.
+    if m.start() and "\ue000" <= m.string[m.start() - 1] <= "\uf8ff" and AFTER_ESCAPE.search(m.string, max(0, m.start() - 7), m.start()) and not re.match(r"[A-Za-z0-9]+[_-]", m.group("pre")):
+        cut = ESCAPED_BREAK.search(m.string, m.start("val"), m.end())
+        if cut:
+            return CRED.sub(cred_keeping_marks, m.string[m.start() : cut.start()]) + m.string[cut.start() : m.end()]
+    out = cred_repl(m)
+    val = m.group("val")
+    mark = "**" if val.startswith("**") and val.endswith("**") else "`" if val.startswith("`") and val.endswith("`") else ""
+    if mark and out == m.group("pre") + "[REDACTED]":
+        return f"{m.group('pre')}{mark}[REDACTED]{mark}"
+    return out
+
+
+# The names of CRED plus pass, passphrase, the plurals passwords and secrets, and up to 3 digits after any name. Not tokens (a count).
+# pass is only a whole word part: the name starts at a word part and nothing but a mark or the separator follows it (bypass, passed).
+WORD = (
+    r"(?:passwords?|passwd|passphrase|pass|pwd|secrets?|token|api[_-]?key|access[_-]?key|private[_-]?key"
+    r"|client[_-]?secret|auth[_-]?token|cookie|session[_-]?key)\d{0,3}(?![A-Za-z0-9])"
+)
+NAME = r"(?<![A-Za-z0-9])(?:[A-Za-z0-9]++[_-]){0,32}?" + WORD
+# The same names for a pattern that runs over a whole text: the word starts a word part, so what stands before it (DB_ of DB_PASS) needs no
+# match of its own. WHY the lookahead on the first letters first: it leaves out most places at once, and trying the parts before a name at each place cost as much as CRED.
+KEY = r"(?=[pstacPSTAC])(?<![A-Za-z0-9])" + WORD
+# What may stand between a name and its value: a closing mark around the name, the sign, a closing mark after the sign.
+# WHY a quote has at most one backslash: JSON text inside a JSON string is read one level deep, as CRED_ESCAPED reads it.
+SIGN = r"(?:\\?[\"\x27`]|\*{1,2}|_{1,2})?[ \t]*+(?:=>|:=|[:=])(?:[ \t]*+(?:\*{1,2}|_{1,2}|`|\\?[\"\x27])(?=[ \t]))?[ \t]*+"
+# One character of a value. It stops before an escaped line break, tab or quote of JSON text.
+VALUE_CHAR = r"(?:[^\s\"\x27`,;\\]|\\\\|\\(?![nrt\"\x27\\]))"
+# The same inside a quoted or a joined value, where a comma and a semicolon belong to the value.
+QUOTED_CHAR = r"(?:[^\s\"\x27`\\]|\\\\|\\(?![nrt\"\x27\\]))"
+# The same as runs, for a long value: one step for each run costs far less than one for each character. The length is checked by a look ahead.
+VALUE_RUN = r"(?:[^\s\"\x27`,;\\]++|\\\\|\\(?![nrt\"\x27\\]))"
+QUOTED_RUN = r"(?:[^\s\"\x27`\\]++|\\\\|\\(?![nrt\"\x27\\]))"
+ASSIGNED = re.compile(
+    rf"(?P<pre>{KEY}{SIGN}(?:(?P<quote>\\?[\"\x27`])|(?P<bold>\*\*))?)(?![=>~:])"
+    rf"(?P<val>(?(quote)(?={QUOTED_CHAR}{{8}}){QUOTED_RUN}++|(?={VALUE_CHAR}{{8}}){VALUE_RUN}++))",
+    re.IGNORECASE,
+)
+# A Markdown table row: one cell is only the name, the next cell is the value.
+TABLE_ROW = re.compile(
+    rf"(?P<pre>\|[ \t]*+(?:\*{{1,2}}|_{{1,2}}|`)?{NAME}(?:\*{{1,2}}|_{{1,2}}|`)?[ \t]*+:?(?:\*{{1,2}})?[ \t]*+\|[ \t]*+(?:\*\*|`|\\*+[\"\x27])?)"
+    r"(?P<val>[^\s|\"\x27`]{8,}?)(?=(?:\*\*|`|\\*+[\"\x27])?[ \t]*+(?:\||\r?$))",
+    re.IGNORECASE | re.MULTILINE,
+)
+# A YAML block scalar: the value alone on the next, deeper indented line.
+YAML_BLOCK = re.compile(
+    rf"^(?P<pre>(?P<indent>[ \t]*+)(?:-[ \t]++)?[\"\x27]?{NAME}[\"\x27]?[ \t]*+:[ \t]*+[|>][-+]?[ \t]*+\r?\n(?P=indent)[ \t]++)"
+    r"(?P<val>\S{8,}+)(?=[ \t]*+\r?$)",
+    re.IGNORECASE | re.MULTILINE,
+)
+AUTHORIZATION = re.compile(
+    r"(?P<pre>(?<![A-Za-z0-9])authorization(?:\\*+[\"\x27])?[ \t]*+[:=][ \t]*+(?:\\*+[\"\x27])?(?:token|basic)[ \t]++)" rf"(?P<val>{VALUE_CHAR}{{8,}}+)",
+    re.IGNORECASE,
+)
+# The rest of a command line. It ends at a line end and at an escaped line break.
+LINE_REST = r"(?:[^\r\n\\]|\\(?![nr]))*+"
+CURL_LINE = re.compile(rf"(?<![\w-])curl(?![\w-]){LINE_REST}")
+CURL_USER = re.compile(
+    r"(?P<pre>(?<!\S)(?:-[A-Za-tv-z]*+u[ \t]*+|--user(?:[ \t]++|=))(?:\\*+[\"\x27])?[^\s:\"\x27`\\]*+:)" rf"(?P<val>{QUOTED_CHAR}++)"
+)
+DOCKER_LINE = re.compile(rf"(?<![\w-])docker[ \t]++login(?![\w-]){LINE_REST}")
+DOCKER_PASSWORD = re.compile(r"(?P<pre>(?<!\S)(?:-p|--password)(?:[ \t]++|=)(?:\\*+[\"\x27])?)" rf"(?P<val>{QUOTED_CHAR}++)")
+
+
+# A path or a call (a name and an opening bracket), and a constant name: code, not a value.
+PATH_OR_CALL = re.compile(r"/|~/|\./|[A-Za-z]:[\\/]|[A-Za-z_$][\w$.>:-]*+[(\[]")
+CONSTANT_NAME = re.compile(r"[A-Z0-9]*+_[A-Z0-9_]*+")
+# A name, = or : and the value with no mark, quote or arrow between them.
+PLAIN_SIGN = re.compile(KEY + r"[ \t]*+[:=][ \t]*+", re.IGNORECASE)
+
+
+def is_code(value: str) -> bool:
+    return PATH_OR_CALL.match(value) is not None or CONSTANT_NAME.fullmatch(value.rstrip(")]}.,:;")) is not None
+
+
+def names_itself(m: re.Match[str], value: str) -> bool:
+    """A value that is the name before it, or whole word parts of that name (self.hide_cookie2 = hide_cookie2), names a thing."""
+    head = re.split(r"[^A-Za-z0-9_-]", m.string[max(0, m.start() - 200) : m.start()])[-1]
+    name = head + re.split(r"[^A-Za-z0-9_-]", m.group("pre"), maxsplit=1)[0]
+    # WHY first: a long value can be no part of a short name, and building a pattern from it costs as much as the step itself.
+    if len(value) > len(name):
+        return False
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(value)}(?![A-Za-z0-9])", name) is not None
+
+
+def form_repl(m: re.Match[str]) -> str:
+    """Hide the group val of a new form when it qualifies and is no placeholder; every mark around it stays."""
+    val = m.group("val")
+    # WHY no pattern with \Z here: it is tried from each backslash of a long run.
+    value = val.rstrip("\\")
+    while value.endswith("**"):
+        value = value[:-2].rstrip("\\")
+    # What stands behind a label was judged when the label was put in (kept_after): the next parameters of a URL, a bracket.
+    if value.startswith("[REDACTED") or not qualifies_bare(value) or is_placeholder(value, m.string, m.start("val")):
+        return m.group(0)
+    if m.re is ASSIGNED and names_itself(m, value):
+        return m.group(0)
+    # Code stays in the Markdown, table, arrow, quoted-name and YAML forms.
+    formatted = m.re in (TABLE_ROW, YAML_BLOCK, BOLD_VALUE) or (m.re is ASSIGNED and not PLAIN_SIGN.fullmatch(m.group("pre")))
+    if formatted and is_code(value):
+        return m.group(0)
+    # Inside quotes a bracket and a & belong to the value.
+    kept = "" if m.groupdict().get("quote") else kept_behind(m, value, m.group("pre").endswith("="))
+    return m.group("pre") + "[REDACTED]" + kept + val[len(value) :]
+
+
+def curl_repl(m: re.Match[str]) -> str:
+    return CURL_USER.sub(form_repl, m.group(0))
+
+
+def docker_repl(m: re.Match[str]) -> str:
+    return DOCKER_PASSWORD.sub(form_repl, m.group(0))
+
+
+# An unquoted value that goes on after a comma or a semicolon: no space follows, and what follows is not name= or name:.
+NEXT_NAME = r"[A-Za-z_][\w.-]*+[=:]"
+JOINED_CHAR = rf"(?:[^\s\"\x27,;&?\\]|[&?](?!{NEXT_NAME})|\\\\|\\(?![nrt\"\x27\\]))"
+# WHY the chain may be empty (*+): every match then takes the whole value, so a long run of names with no comma is read once.
+JOINED = re.compile(rf"(?P<pre>{KEY}{SIGN})(?![=>~:])(?P<val>{JOINED_CHAR}++(?:[,;]++(?!{NEXT_NAME}){JOINED_CHAR}++)*+)", re.IGNORECASE)
+
+
+def joined_repl(m: re.Match[str]) -> str:
+    val = m.group("val")
+    pieces = re.split(r"([,;]++)", val)
+    end = first = len(pieces[0])
+    if is_placeholder(pieces[0], m.string, m.start("val")):
+        return m.group(0)
+    length, letter, digit = 0, False, False
+
+    def add(piece: str) -> None:
+        nonlocal length, letter, digit
+        # A label stands for a value that qualified.
+        bare = ANY_LABEL.sub("a1a1a1a1", piece)
+        length += len(bare)
+        letter = letter or bool(re.search(r"[A-Za-z]", bare))
+        digit = digit or bool(re.search(r"\d", bare))
+
+    add(pieces[0])
+    pre = m.group("pre")
+    equals = "=" in pre and "=>" not in pre and ":=" not in pre
+    for sign, piece in zip(pieces[1::2], pieces[2::2]):
+        # WHY a comma only after =, after a part that does not qualify and before a part that does on its own: code such as
+        # (token:str,limit2) and the next field of a CSV row stay.
+        if "," in sign:
+            word = re.sub(r"[\W_]", "", ANY_LABEL.sub("a1a1a1a1", piece))
+            if not equals or (length >= 8 and letter and digit) or not qualifies_bare(word):
+                break
+        add(sign + piece)
+        end += len(sign) + len(piece)
+    if end == first or not (length >= 8 and letter and digit):
+        return m.group(0)
+    return pre + "[REDACTED]" + kept_behind(m, val[:end], equals) + val[end:]
+
+
+# A Cookie or Set-Cookie header, or a JSON key of that name. The body ends at the line end, at an escaped line break and at the closing quote; a
+# quoted value right after = belongs to it.
+# WHY a run of backslashes is taken whole before what follows it is looked at: a lookahead over the run from each of its backslashes is quadratic.
+COOKIE_ESCAPE = r"\\++(?![\"\x27`nr]|u000[aAdD])"
+COOKIE_HEADER = re.compile(
+    r"(?P<opener>(?<![A-Za-z0-9_-])(?:set-)?cookie(?:\\*+[\"\x27])?[ \t]*+:[ \t]*+(?:\[[ \t]*+)?(?:\\*+[\"\x27`])?)"
+    # The quoted value comes first: = alone would be taken by the first branch, and the repeat does not go back.
+    rf"(?P<body>(?:=\\*+[\"\x27][^\"\x27\\;\r\n]*+\\*+[\"\x27]|[^\r\n\"\x27`\\]|{COOKIE_ESCAPE})*+)",
+    re.IGNORECASE,
+)
+COOKIE_PAIR = re.compile(
+    r"(?P<pre>(?:\A|[;,])[ \t]*+(?P<name>[^=;,\s\"\x27\\]++)=(?:\\*+[\"\x27])?)" rf"(?P<val>(?:[^;\s\"\x27`\\]|{COOKIE_ESCAPE})++)"
+)
+COOKIE_ATTRIBUTES = {"path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "partitioned", "priority", "version", "comment"}
+
+
+def cookie_pair_repl(m: re.Match[str]) -> str:
+    if m.group("name").lower() in COOKIE_ATTRIBUTES or not qualifies_bare(m.group("val")):
+        return m.group(0)
+    return m.group("pre") + "[REDACTED]"
+
+
+def cookie_repl(m: re.Match[str]) -> str:
+    body = m.group("body")
+    out = COOKIE_PAIR.sub(cookie_pair_repl, body)
+    if out != body and out.endswith("[REDACTED]"):
+        out += kept_behind(m, body)
+    return m.group("opener") + out
+
+
+# A user part without a colon that is long and qualifies is a token. [ is left out: a label is not judged again.
+URL_TOKEN = re.compile(r"://(?P<password>[^/\s:@\"\x27?#\[\]]{16,}+)@")
+
+
+def url_token_repl(m: re.Match[str]) -> str:
+    return url_login_repl(m) if qualifies_bare(m.group("password")) else m.group(0)
+
+
+# The home folder of an account in a percent-encoded path.
+PERCENT_HOME = re.compile(r"(?P<pre>%2[Ff](?P<root>Users|home)%2[Ff])(?P<name>(?!\$)(?:[A-Za-z0-9._~@$+-]|%20|%[89A-Fa-f][0-9A-Fa-f])++)")
+
+
+def percent_home_repl(m: re.Match[str]) -> str:
+    name = m.group("name")
+    shared = {"Public", "Default", "Default%20User", "All%20Users", "USER"} | ({"Shared"} if m.group("root") == "Users" else set())
+    return m.group(0) if name in shared else m.group("pre") + "USER"
+
+
+# An address with %40 for @. A local part may start right after another percent escape (mail%3Dname%40host). No image name (icon%402x.png).
+PERCENT_MAIL = re.compile(
+    r"(?:(?<![A-Za-z0-9._+%-])|(?<=%[0-9A-Fa-f]{2})(?<!%2[BbEe]))(?P<local>(?:[A-Za-z0-9._+-]|%2[BbEe])++)%40(?!\d++(?:\.\d++)?x\.)"
+    r"(?P<domain>(?:[A-Za-z0-9-]++\.)+[A-Za-z]{2,}+)(?![A-Za-z0-9-])"
+)
+
+
+def percent_mail_repl(m: re.Match[str]) -> str:
+    local, domain = m.group("local").lower(), m.group("domain").lower()
+    if domain in ("users.noreply.github.com", "example.com", "example.org") or (local, domain) == ("noreply", "anthropic.com"):
+        return m.group(0)
+    return "[REDACTED EMAIL]"
+
+
+def slug_rules(users: list[str]) -> list[Rule]:
+    """A user name with a dot, a space or another sign stands in a Claude project folder name with - in its place."""
+    slugs = sorted({re.sub(r"[\W_]", "-", u) for u in users if re.search(r"[\W_]", u)}, key=len, reverse=True)
+    if not slugs:
+        return []
+    rx = re.compile(r"(?:(?<=-Users-)|(?<=-home-))(?:" + "|".join(map(re.escape, slugs)) + r")(?![^\W_])", re.IGNORECASE)
+    return [("identity", rx, "USER")]
+
+
+def rules_after_cred(users: list[str]) -> list[Rule]:
+    # WHY after CRED: what CRED hides (the first pair of a cookie header, a password that holds %40) stays hidden whole; these rules see the rest.
+    return [
+        ("cred", COOKIE_HEADER, cookie_repl),
+        *RULES_AFTER_CRED,
+        *slug_rules(users),
+        ("path", PERCENT_HOME, percent_home_repl),
+        ("email", PERCENT_MAIL, percent_mail_repl),
+    ]
+
+
+# WHY a gate: each of these rules reads the whole text, so a text that cannot hold a match is not read. A rule runs when the lower-case text
+# holds at least one string of every group.
+NAME_HINTS = ("pass", "pwd", "secret", "token", "key", "cookie")
+NEEDED: dict[re.Pattern[str], tuple[tuple[str, ...], ...]] = {
+    COOKIE_HEADER: (("cookie",),),
+    JOINED: (NAME_HINTS, (":", "="), (",", ";")),
+    ASSIGNED: (NAME_HINTS, (":", "=")),
+    TABLE_ROW: (NAME_HINTS, ("|",)),
+    YAML_BLOCK: (NAME_HINTS, ("\n",), ("|", ">")),
+    AUTHORIZATION: (("authorization",),),
+    CURL_LINE: (("curl",),),
+    DOCKER_LINE: (("docker",),),
+}
+
+
+def may_match(rx: re.Pattern[str], lower: str, seen: dict[str, bool]) -> bool:
+    """Whether the gate of rx is open. A rule with a gate hides only a value that holds a digit, so a text without one opens none."""
+    groups = NEEDED.get(rx)
+    if not groups:
+        return True
+    # WHY seen: each string is looked for once, not once for each rule that needs it.
+    if "" not in seen:
+        seen[""] = DIGIT.search(lower) is not None
+    for group in ([""], *groups):
+        for part in group:
+            if part not in seen:
+                seen[part] = part in lower
+        if not any(seen[part] for part in group):
+            return False
+    return True
+
+
+# The rules whose match starts at one of the words of WORD: they are tried only where such a word stands.
+AT_NAMES = {JOINED, ASSIGNED}
+NAME_STARTS = ("pass", "pwd", "secret", "token", "api", "access", "private", "client", "auth", "cookie", "session")
+
+
+def sub_at_names(rx: re.Pattern[str], repl: Callable[[re.Match[str]], str], text: str) -> str:
+    """rx.sub(repl, text), found by looking for the first word of the name: a pattern tried at every place of a long line costs as much as CRED."""
+    lower = text.lower()
+    if len(lower) != len(text):
+        # A letter whose lower case is two characters: the places would not fit.
+        return rx.sub(repl, text)
+    starts: list[int] = []
+    for word in NAME_STARTS:
+        at = lower.find(word)
+        while at >= 0:
+            starts.append(at)
+            at = lower.find(word, at + 1)
+    parts: list[str] = []
+    done = 0
+    for at in sorted(starts):
+        m = rx.match(text, at) if at >= done else None
+        if m:
+            parts += [text[done:at], repl(m)]
+            done = m.end()
+    return "".join(parts) + text[done:] if parts else text
+# **value** after a name. The shield core takes the marks as part of the value, so this runs before it; a token is left to the core and its label.
+# The value holds no ** itself, so it ends at the next one and a long run of names is read once.
+BOLD_VALUE = re.compile(rf"(?P<pre>{KEY}{SIGN}\*\*)(?P<val>(?:(?!\*\*){VALUE_CHAR}){{8,}}+)(?=\*\*[.,;:|)\]}}]*+(?:\s|\Z))", re.IGNORECASE)
+
+
+def hide_bold_values(text: str) -> tuple[str, int]:
+    """Hide a qualifying value between ** marks and keep the marks."""
+    hits = 0
+    if "**" not in text:
+        return text, hits
+
+    def hide(m: re.Match[str]) -> str:
+        nonlocal hits
+        if TOKENS.search(m.group("val")):
+            return m.group(0)
+        out = form_repl(m)
+        hits += out != m.group(0)
+        return out
+
+    return BOLD_VALUE.sub(hide, text), hits
+
+
+# After CRED, so they see only what it left.
+RULES_AFTER_CRED: list[tuple[str, re.Pattern[str], Callable[[re.Match[str]], str]]] = [
+    ("cred", ASSIGNED, form_repl),
+    ("cred", TABLE_ROW, form_repl),
+    ("cred", YAML_BLOCK, form_repl),
+    ("cred", AUTHORIZATION, form_repl),
+    ("cred", CURL_LINE, curl_repl),
+    ("cred", DOCKER_LINE, docker_repl),
+]
+
+
+# JSON text: a line break or a tab is written \n or \t, so the word after it is glued to the letter n or t and no rule sees where it starts.
+# WHY a string is matched with an optional closing quote: a pattern that fails on a missing one tries again from every escaped quote inside (quadratic).
+JSON_STRING = re.compile(r"\"(?:[^\"\\\x00-\x1f]++|\\.)*+(?P<close>\"?)")
+JSON_ESCAPE = re.compile(r"\\(?:u(?P<code>[0-9a-fA-F]{4})|(?P<char>.))")
+
+
+def in_json_strings(text: str, change: Callable[[str], str]) -> str:
+    """The text with change() applied to every JSON string that holds an escape."""
+
+    def literal(m: re.Match[str]) -> str:
+        found = m.group(0)
+        if not m.group("close") or "\\" not in found:
+            return found
+        try:
+            json.loads(found)
+        except ValueError:
+            return found
+        return change(found)
+
+    return JSON_STRING.sub(literal, text)
+
+
+def unused_character(text: str) -> str:
+    """A private-use character that the text does not hold; no rule reads it as a letter, digit or space."""
+    used = set(text)
+    return next(chr(code) for code in range(0xE000, 0xF900) if chr(code) not in used)
+
+
+def add_separators(text: str) -> tuple[str, str]:
+    """Put a private-use character after each escape of a JSON string that stands for a sign or a space and has a word right after it.
+    Returns the text and that character (empty when none was put in)."""
+    if "\\" not in text:
+        return text, ""
+    sep = unused_character(text)
+
+    def escape(m: re.Match[str]) -> str:
+        code = m.group("code")
+        boundary = not chr(int(code, 16)).isalnum() if code else m.group("char") in "ntrbf"
+        after = m.string[m.end() : m.end() + 1]
+        return m.group(0) + sep if boundary and after and (after.isalnum() or after in "_@+.") else m.group(0)
+
+    out = in_json_strings(text, lambda found: JSON_ESCAPE.sub(escape, found))
+    return (out, sep) if len(out) != len(text) else (text, "")
+
+
+def drop_separators(text: str, sep: str, rules: Rules, *, file_terms: bool) -> tuple[str, Counter[str]]:
+    """Take the separators out, then run the Python rules once more on the text as written.
+    WHY once more: a text can look like a JSON string and be a Windows path (tools\\name), where the separator cut a name in two. What the rules
+    hid before the separators existed stays hidden."""
+    if not sep:
+        return text, Counter()
+    out, counts = apply_rules(text.replace(sep, ""), rules.pre)
+    out, term_counts = apply_rules_outside_markers(out, rules.post, None, file_terms=file_terms)
+    counts.update(term_counts)
+    if rules.leftovers is not None:
+        out, hits = hide_leftovers(out, rules.leftovers)
+        if hits:
+            counts["extra"] += hits
+    return out, counts
+
+
+
+def quote_bare_cards(text: str, kinds: list[str], nonce: str) -> str:
+    """Put quotes around the marker of a card number that stood as a bare number in JSON: a label there is no JSON value."""
+    marker = re.compile(rf"\[REDACTED-{nonce}-(\d+)\]")
+    if not any(kinds[int(m[1])] == "payment-card" for m in marker.finditer(text)):
+        return text
+
+    def is_json(part: str) -> bool:
+        try:
+            json.loads(marker.sub("0", part))
+        except (ValueError, RecursionError):
+            return False
+        return True
+
+    # A marker inside a string is passed over with the string.
+    token = re.compile(JSON_STRING.pattern + "|" + marker.pattern)
+
+    def quote(part: str) -> str:
+        return token.sub(lambda m: f'"{m[0]}"' if m[0].startswith("[") else m[0], part)
+
+    if text.lstrip()[:1] in ("{", "[") and is_json(text):
+        return quote(text)
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        # A whole record, or one member of an object that is printed over several lines.
+        if marker.search(line) and (is_json(line) or is_json("{" + line.strip().removesuffix(",") + "}")):
+            lines[i] = quote(line)
+    return "\n".join(lines)
+
+
+
+# A letter written as an escape in front of an email address, or any other escape.
+MAIL_ESCAPE = re.compile(r"\\(?:(?P<letter>u[0-9a-fA-F]{4})(?=[A-Za-z0-9._%+-]*+@[A-Za-z0-9])|.)")
+
+
+def hide_emails(text: str, shield: Shield) -> tuple[str, dict[str, int]]:
+    """The email op of the shield. WHY not alone: it reads ren\\u00e9@host from the u on, and the backslash left behind broke the JSON line."""
+    if "@" not in text or "\\u" not in text:
+        return shield.email(text)
+    mark = unused_character(text)
+    out, hits = shield.email(in_json_strings(text, lambda found: MAIL_ESCAPE.sub(lambda m: mark + m["letter"] if m["letter"] else m[0], found)))
+    # The letter is a part of the address, so its backslash goes with it.
+    return out.replace(f"{mark}[JANITOR-REDACTED:email]", "[JANITOR-REDACTED:email]").replace(mark, "\\"), hits
 
 
 def git_toplevel(directory: str) -> str | None:
@@ -382,19 +887,23 @@ def identity_terms(extra: list[str], users_override: list[str], hosts_override: 
     )
 
 
-def term_regex(terms: list[str], *, edge_aware: bool = False, source: Callable[[str], str] = re.escape) -> re.Pattern[str] | None:
+# A letter or a digit: a word character other than _.
+ALNUM = r"[^\W_]"
+
+
+def term_regex(terms: list[str], *, edge_aware: bool = False, source: Callable[[str], str] = re.escape, word: str = r"\w") -> re.Pattern[str] | None:
     if not terms:
         return None
     if not edge_aware:
-        return re.compile(r"(?<!\w)(?:" + "|".join(source(t) for t in terms) + r")(?!\w)", re.IGNORECASE)
+        return re.compile(rf"(?<!{word})(?:" + "|".join(source(t) for t in terms) + rf")(?!{word})", re.IGNORECASE)
     # WHY edge-aware boundaries on the terms-file path (TRDD-LMW9LHXZ): a boundary is checked only on a term edge that is itself a word
     # character. A term edge that is punctuation ("alpha-") already ends the word, so a bracket label written next to it can no longer
     # turn a miss into a hit on the next run; together with the rounds in apply_term_rounds the output is a fixpoint reached in a bounded
     # number of rounds. Decided per term with re.match(r"\w"), the same class the lookarounds test.
     alternatives = []
     for t in sorted(terms, key=len, reverse=True):
-        before = r"(?<!\w)" if re.match(r"\w", t[0]) else ""
-        after = r"(?!\w)" if re.match(r"\w", t[-1]) else ""
+        before = rf"(?<!{word})" if re.match(r"\w", t[0]) else ""
+        after = rf"(?!{word})" if re.match(r"\w", t[-1]) else ""
         alternatives.append(before + source(t) + after)
     return re.compile("|".join(alternatives), re.IGNORECASE)
 
@@ -468,9 +977,13 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
         ("token", TOKENS, "[REDACTED TOKEN]"),
         ("bearer", BEARER, lambda m: f"{m.group(1)} [REDACTED]"),
         ("ssh", SSH, "[REDACTED SSH KEY]"),
-        ("cred", CRED, cred_repl),
+        # Before CRED: a value that goes on after , or ; is read whole, before CRED takes its first part.
+        ("cred", JOINED, joined_repl),
+        ("cred", CRED, cred_keeping_marks),
         ("cred", CRED_ESCAPED, cred_repl),
+        *rules_after_cred(terms[0]),
         ("url", URL_LOGIN, url_login_repl),
+        ("url", URL_TOKEN, url_token_repl),
     ]
     # The count("/") filter keeps a Unix home of at least two segments; it drops a Windows home literal (no slash), which redactHome's own Windows rule still rewrites.
     home = os.path.expanduser("~")
@@ -478,9 +991,10 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     # UUIDs run first; then user and host identity rules run before extra terms.
     post: list[Rule] = [("uuid", UUID, "[REDACTED UUID]")] if "uuid" in groups else []
     # file_terms (a non-empty --extra-file): every term list, including --extra, SANITIZE_REPORTS_EXTRA and the identities, uses edge-aware boundaries.
+    # WHY word=ALNUM for the names of the account and the host: they are hidden next to _ too (name_backup); an extra term keeps the word boundary.
     for kind, rx, label in (
-        ("identity", term_regex(terms[0], edge_aware=file_terms), "USER"),
-        ("identity", term_regex(terms[1], edge_aware=file_terms), "HOST"),
+        ("identity", term_regex(terms[0], edge_aware=file_terms, word=ALNUM), "USER"),
+        ("identity", term_regex(terms[1], edge_aware=file_terms, word=ALNUM), "HOST"),
         ("extra", term_regex(terms[2], edge_aware=file_terms), "[REDACTED]"),
     ):
         if rx is not None:
@@ -490,8 +1004,12 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
 
 def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
     counts: Counter[str] = Counter()
+    # Made once for all gates: a rule only writes labels, which add no name and no sign a later rule looks for.
+    lower = text.lower()
+    seen: dict[str, bool] = {}
     for kind, rx, repl in rules:
-
+        if not may_match(rx, lower, seen):
+            continue
         def wrapped(m: re.Match[str], repl: Repl = repl, kind: str = kind) -> str:
             out = repl(m) if callable(repl) else repl
             if out != m.group(0):
@@ -507,7 +1025,7 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
                 end = m.end()
             text = rx.sub(wrapped, text[:end]) + text[end:]
             continue
-        text = rx.sub(wrapped, text)
+        text = sub_at_names(rx, wrapped, text) if rx in AT_NAMES else rx.sub(wrapped, text)
     return text, counts
 
 
@@ -891,7 +1409,7 @@ def apply_term_rounds(text: str, rules: list[Rule], marker_span: re.Pattern[str]
 
 # What the rules before the extra rule write: the labels, and the replacements of a name or a home path.
 # WHY whole words for the two names: HOST inside HOSTING is a part of the term, not a label, and must still match in any letter case.
-REWRITTEN = re.compile(PROTECT.pattern + r"|(?<!\w)(?:USER|HOST)(?!\w)|%USERPROFILE%|~")
+REWRITTEN = re.compile(PROTECT.pattern + r"|(?<![^\W_])(?:USER|HOST)(?![^\W_])|%USERPROFILE%|~")
 
 
 def leftover_source(form: str, nonce: str) -> str:
@@ -942,6 +1460,29 @@ def hide_leftovers(text: str, pattern: re.Pattern[str]) -> tuple[str, int]:
     return text, total
 
 
+def keeping_labels(rules: list[Rule], labels: re.Pattern[str]) -> list[Rule]:
+    """These term rules, refusing a match that starts or ends inside a label an earlier run wrote (the term token in [REDACTED TOKEN]).
+    WHY not a split of the text at the labels: a term that holds a whole label must still match."""
+
+    def keep(repl: Repl) -> Repl:
+        def replace(m: re.Match[str]) -> str:
+            # WHY the spans are read again for each new text and kept with it: each rule rewrites the text before the next one runs.
+            if m.string != seen[0]:
+                seen[0] = m.string
+                spans[:] = [span.span() for span in labels.finditer(m.string)]
+            for edge in (m.start(), m.end()):
+                i = bisect_left(spans, (edge,)) - 1
+                if i >= 0 and spans[i][0] < edge < spans[i][1]:
+                    return m.group(0)
+            return repl(m) if callable(repl) else repl
+
+        seen: list[str | None] = [None]
+        spans: list[tuple[int, int]] = []
+        return replace
+
+    return [(kind, rx, keep(repl)) for kind, rx, repl in rules]
+
+
 def apply_rules_outside_markers(
     text: str, rules: list[Rule], nonce: str | None = None, *, file_terms: bool = False
 ) -> tuple[str, Counter[str]]:
@@ -963,12 +1504,13 @@ def apply_rules_outside_markers(
     counts: Counter[str] = Counter()
     out: list[str] = []
     pos = 0
+    labels = re.compile("|".join(label_sources(nonce)))
     for m in marker_span.finditer(text):
-        gap, gap_counts = apply_rules(text[pos : m.start()], rules)
+        gap, gap_counts = apply_rules(text[pos : m.start()], keeping_labels(rules, labels))
         out += [gap, m.group(0)]
         counts.update(gap_counts)
         pos = m.end()
-    tail, tail_counts = apply_rules(text[pos:], rules)
+    tail, tail_counts = apply_rules(text[pos:], keeping_labels(rules, labels))
     counts.update(tail_counts)
     return "".join(out) + tail, counts
 
@@ -1202,12 +1744,11 @@ def hide_rests(text: str, kinds: list[str], nonce: str) -> str:
             return m[0]
         mark = m[0][: m.start("rest") - m.start()]
         tail = m["rest"][len(inner) :]
-        # The name before the marker, read backward. WHY 200: a longer name is none.
         left = text[max(0, m.start() - 200) : m.start()].rstrip(" \t")
         if not left.endswith(("=", ":")):
             # A flag and a blank (--password <value>): signs alone close something around the command.
             return mark + tail if re.search(r"[^\W_]", inner) else m[0]
-        start = max(0, m.start() - 200) + len(left[:-1].rstrip(NAME_CHARACTERS))
+        start = name_start(text, max(0, m.start() - 200) + len(left) - 1)
         return mark + kept_after(text, start, left.endswith("="), mark + inner) + tail
 
     return rest.sub(hide, text)
@@ -1218,6 +1759,8 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
     text, control_hits = neutralize_controls(text)
     # WHY before the first shield op: the core hides everything after a header it sees.
     text, kept_headers, key_hits = guard_keys(text, nonce)
+    text, sep = add_separators(text)
+    text, bold_hits = hide_bold_values(text)
     originals: list[str] = []
 
     def protect(m: re.Match[str]) -> str:
@@ -1247,11 +1790,11 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
         return f"[REDACTED-{nonce}-{len(kinds) - 1}]"
 
     # WHY parked like a core marker: the rules below skip that form, so a header after a credential key (private_key: ...) is not taken for its value.
-    restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}k(\d+)\]", park_key, restored)
+    restored = quote_bare_cards(re.sub(rf"\[JANITOR-REDACTED:rs{nonce}k(\d+)\]", park_key, restored), kinds, nonce)
     pre_done, counts = apply_rules(hide_rests(restored, kinds, nonce), rules.pre)
     # WHY the email pass is a shield op run here and no longer a Python regex rule (TRDD-L1I0FP5T step B): the email rule is shared with the live shield, so the address grammar lives in the core only. It runs exactly where the old EMAIL rule ran (after the cred and url rules, so a url password is already a label; before the home op and the identity terms), which keeps the --group ssh-login output as it was.
     # The labels and the markers already in the text are swapped for sentinels again, as for the first call, so a literal marker in a report is never relabelled. The op hides git clone addresses too (rule G off), so this tool hides nothing less than the Python rule did.
-    emailed, email_hits = shield.email(PROTECT.sub(protect, pre_done))
+    emailed, email_hits = hide_emails(PROTECT.sub(protect, pre_done), shield)
     for kind, n in email_hits.items():
         # Fail fast, as for the home op: the email op reports only email.
         if kind != "email":
@@ -1278,6 +1821,10 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
         counts[LEGACY_KINDS.get(kind, TOKEN_LEGACY)[1]] += n
     if key_hits:
         counts["key"] += key_hits
+    if bold_hits:
+        counts["cred"] += bold_hits
+    out, late_counts = drop_separators(out, sep, rules, file_terms=file_terms)
+    counts.update(late_counts)
     if control_hits:
         counts["control"] += control_hits
     return out, counts
@@ -1620,10 +2167,13 @@ def main(argv: list[str] | None = None) -> int:
     skip_records: list[dict[str, str]] = []
     extra_rules = [rule for rule in rules.post if rule[0] == "extra"]
 
-    def skip(entry: Path, reason: str) -> None:
-        # WHY the extra terms are hidden here: these lines name files that no output named before, and a file name can hold a private term.
+    def shown_name(entry: Path | str) -> str:
+        # WHY the extra terms are hidden here: a file name can hold a private term.
         # WHY never the original name: a term inside a terminal code is removed with the code, so no rule matches and only the original still holds it.
-        shown = apply_rules(neutralize_controls(str(entry))[0], extra_rules)[0]
+        return apply_rules(neutralize_controls(str(entry))[0], extra_rules)[0]
+
+    def skip(entry: Path, reason: str) -> None:
+        shown = shown_name(entry)
         skip_records.append({"path": shown, "reason": reason})
         print(f"{shown}: skipped: {reason}", file=sys.stderr)
 
@@ -1636,7 +2186,7 @@ def main(argv: list[str] | None = None) -> int:
         found = preflight_files if preflight_files is not None else collect(targets)
         for err in found.walk_errors:
             errors += 1
-            print(f"{neutralize_controls(str(err.filename))[0]}: error: {err.strerror or type(err).__name__}", file=sys.stderr)
+            print(f"{shown_name(str(err.filename))}: error: {err.strerror or type(err).__name__}", file=sys.stderr)
         for number in found.linked:
             errors += 1
             print(f"{neutralize_controls(target_name(number))[0]}: error: symbolic link, not followed", file=sys.stderr)
@@ -1685,23 +2235,24 @@ def main(argv: list[str] | None = None) -> int:
                 n = sum(counts.values())
                 total += n
                 changed += 1
-                file_records.append({"path": str(f), "replacements": n, "kinds": dict(sorted(counts.items()))})
+                # WHY the name as it is without extra terms: the output of such a run stays byte for byte.
+                file_records.append({"path": shown_name(f) if extra_rules else str(f), "replacements": n, "kinds": dict(sorted(counts.items()))})
                 if not args.json:
                     kind_list = ", ".join(sorted(counts))
-                    print(f"{neutralize_controls(str(f))[0]}: {n} replacements ({kind_list})")
+                    print(f"{shown_name(f)}: {n} replacements ({kind_list})")
                 if links > 1:
                     # WHY an error after a good write: the replace gave this name a new file, so the old text lives on under the other name.
                     errors += 1
-                    print(f"{neutralize_controls(str(f))[0]}: error: the file had another hard link, whose name still holds the old text", file=sys.stderr)
+                    print(f"{shown_name(f)}: error: the file had another hard link, whose name still holds the old text", file=sys.stderr)
             except OSError as e:
                 errors += 1
                 # WHY the name is neutralized: a file name can carry ESC, bidi or control characters that would reach the terminal.
-                print(f"{neutralize_controls(str(f))[0]}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
+                print(f"{shown_name(f)}: error: {e.strerror or type(e).__name__}", file=sys.stderr)
             except TermRoundsError as e:
                 # WHY a file error and not a partial write: the terms did not settle, so no output is known to be stable; the file is left
                 # as it was. The message is fixed (no term, no text); only the neutralized path is shown, as for every file error.
                 errors += 1
-                print(f"{neutralize_controls(str(f))[0]}: error: {e}", file=sys.stderr)
+                print(f"{shown_name(f)}: error: {e}", file=sys.stderr)
     except ShieldError as e:
         # Fail closed: the file being processed was not written.
         print(f"sanitize-reports: shield core failed: {e}", file=sys.stderr)
