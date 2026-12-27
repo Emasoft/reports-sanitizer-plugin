@@ -452,7 +452,7 @@ QUOTED_CHAR = r"(?:[^\s\"\x27`\\]|\\\\|\\(?![nrt\"\x27\\]))"
 VALUE_RUN = r"(?:[^\s\"\x27`,;\\]++|\\\\|\\(?![nrt\"\x27\\]))"
 QUOTED_RUN = r"(?:[^\s\"\x27`\\]++|\\\\|\\(?![nrt\"\x27\\]))"
 ASSIGNED = re.compile(
-    rf"(?P<pre>{KEY}{SIGN}(?:(?P<quote>\\?[\"\x27`])|(?P<bold>\*\*))?)(?![=>~:])"
+    rf"(?P<pre>{KEY}{SIGN}(?:(?P<quote>\\?[\"\x27`])|(?P<bold>\*\*))?)(?![=>:]|~(?!/))"
     rf"(?P<val>(?(quote)(?={QUOTED_CHAR}{{8}}){QUOTED_RUN}++|(?={VALUE_CHAR}{{8}}){VALUE_RUN}++))",
     re.IGNORECASE,
 )
@@ -474,7 +474,9 @@ AUTHORIZATION = re.compile(
     re.IGNORECASE,
 )
 # The rest of a command line. It ends at a line end and at an escaped line break.
-LINE_REST = r"(?:\\++\"[^\"\r\n]*+\"|\"[^\"\r\n\\]*+\"|\x27[^\x27\r\n\\]*+\x27|[^\r\n\\;|&]|&(?!&)|\\(?![nr]))*+"
+# WHY only before a known command: any other sign can stand in a password, in a quoted argument or in prose.
+NEXT_COMMAND = r"(?:&&|\|{1,2}|;)[ \t]*+(?:sudo[ \t]++)?(?:chown|cp|date|diff|docker|grep|id|install|mkdir|nc|patch|podman|ps|scp|sort|ssh|tar|touch|unzip)(?![\w-])"
+LINE_REST = rf"(?:(?!{NEXT_COMMAND})[^\r\n\\]|\\(?![nr])|\\[nr](?=\\*+\"))*+"
 CURL_LINE = re.compile(rf"(?<![\w-])curl(?![\w-]){LINE_REST}")
 CURL_USER = re.compile(
     r"(?P<pre>(?<!\S)(?:-[A-Za-tv-z]*+u[ \t]*+|--user(?:[ \t]++|=))(?:\\*+[\"\x27])?[^\s:\"\x27`\\]*+:)" rf"(?P<val>{QUOTED_CHAR}++)"
@@ -490,22 +492,17 @@ CONSTANT_NAME = re.compile(r"[A-Z0-9]*+_[A-Z0-9_]*+")
 PLAIN_SIGN = re.compile(KEY + r"[ \t]*+[:=][ \t]*+", re.IGNORECASE)
 
 
-# A member of a usual object (self.x, os.environ, req.query.t), a call of a name in small letters with an underscore, or a relative path.
+# A member of a usual object (self.x, os.environ.get(KEY1), req.query.t), a call of a name in small letters with an underscore, or the path of a file.
 MEMBER = re.compile(
-    r"&?(?:self|this|args|opts|options|os|sys|process|config|cfg|conf|settings|env|req|request|res|response|ctx|context|secrets|user|r|e)\.[A-Za-z_]\w*+(?:[.(\[]|[),;:]*+$)"
-    r"|[a-z][a-z0-9]*+(?:_[a-z0-9]++)++\(|\.{1,2}/|~/"
+    r"&?(?:self|this|args|opts|options|os|sys|process|config|cfg|conf|settings|env|req|request|res|response|ctx|context|secrets|user|r|e)\.[\w.]++(?:[(\[][\w.,]*+[)\]])?[),;:]*+"
+    r"|[a-z][a-z0-9]*+(?:_[a-z0-9]++)++\([\w.,]*+\)[),;:]*+|\.{1,2}/[\w./-]+\.[a-z]{1,4}\d?[),;:]*+"
 )
-
-
-# A piece of a name in code: letters, then at most two digits. A random secret mixes them.
-CODE_PIECE = re.compile(r"[A-Za-z]*+\d{0,2}")
+# WHY one digit at most, at the end of each word, in the brackets too: a password holds more of them, or has them between its letters.
+CODE_PIECE = re.compile(r"[A-Za-z]*+\d?")
 
 
 def is_member(value: str) -> bool:
-    if not MEMBER.match(value):
-        return False
-    named = re.split(r"[(\[]", value, maxsplit=1)[0]
-    return all(CODE_PIECE.fullmatch(piece) for piece in re.split(r"[^A-Za-z0-9]+", named))
+    return MEMBER.fullmatch(value) is not None and all(CODE_PIECE.fullmatch(piece) for piece in re.split(r"[^A-Za-z0-9]+", value))
 
 
 def is_code(value: str) -> bool:
@@ -536,7 +533,7 @@ def form_repl(m: re.Match[str]) -> str:
         return m.group(0)
     # Code stays in the Markdown, table, arrow, quoted-name and YAML forms.
     formatted = m.re in (TABLE_ROW, YAML_BLOCK, BOLD_VALUE) or (m.re is ASSIGNED and not PLAIN_SIGN.fullmatch(m.group("pre")))
-    if (formatted and is_code(value)) or is_member(value):
+    if (formatted and is_code(value)) or (m.re in (ASSIGNED, TABLE_ROW, YAML_BLOCK, BOLD_VALUE) and is_member(value)):
         return m.group(0)
     # Inside quotes a bracket and a & belong to the value.
     kept = "" if m.groupdict().get("quote") else kept_behind(m, value, m.group("pre").endswith("="))
@@ -555,13 +552,16 @@ def docker_repl(m: re.Match[str]) -> str:
 NEXT_NAME = r"[A-Za-z_][\w.-]*+[=:]"
 # Code goes on behind the sign: a keyword, a call or a closing brace.
 # WHY no digits inside a called name, and nothing but a sign behind the brace: a password can hold any of these signs.
-CODE_NEXT = r"(?:const|let|var|return|function|import|export|break|continue|throw)(?![\w$])|[A-Za-z_$.]++\d{0,2}(?:\.[A-Za-z_$.]++\d{0,2})*+\(|\}(?=[\s;,)}]|\Z)"
+CODE_NEXT = (
+    r"(?:const|let|var|return|function|import|export|break|continue|throw)(?=[\s;}]|\Z)"
+    r"|[A-Za-z_$]++\d?(?:\.[A-Za-z_$]++\d?)*+\((?:[A-Za-z_$]++\d?(?:[.,][A-Za-z_$]++\d?)*+)?\)|\}(?=[\s;,)}]|\Z)"
+)
 JOINED_CHAR = rf"(?:[^\s\"\x27,;&?\\]|[&?](?!{NEXT_NAME})|\\\\|\\(?![nrt\"\x27\\]))"
 # WHY the chain may be empty (*+): every match then takes the whole value, so a long run of names with no comma is read once.
-JOINED = re.compile(rf"(?P<pre>{KEY}{SIGN})(?![=>~:])(?P<val>{JOINED_CHAR}++(?:[,;]++(?!{NEXT_NAME}|{CODE_NEXT}){JOINED_CHAR}++)*+)", re.IGNORECASE)
+JOINED = re.compile(rf"(?P<pre>{KEY}{SIGN})(?![=>:]|~(?!/))(?P<val>{JOINED_CHAR}++(?:[,;]++(?!{NEXT_NAME}|{CODE_NEXT}){JOINED_CHAR}++)*+)", re.IGNORECASE)
 # A value of code before a comma: f(password=None,validators2).
-CODE_ARGUMENT = re.compile(r"[A-Za-z_]++\d{0,5}[)\]}]*+")
-PLAIN_VALUE = re.compile(r"none|null|nil|true|false|undefined|\d{1,3}", re.IGNORECASE)
+CODE_ARGUMENT = re.compile(r"[a-z_]++\d?[)\]}]*+")
+PLAIN_VALUE = re.compile(r"None|null")
 
 
 def joined_repl(m: re.Match[str]) -> str:
@@ -640,10 +640,8 @@ def url_token_repl(m: re.Match[str]) -> str:
 
 
 # The home folder of an account in a percent-encoded path.
-# WHY a limit on the left for home only: /api/v1/home/feed is a path of a site, and Users stands in no such path.
 PERCENT_HOME = re.compile(
-    r"(?P<pre>(?:%2[Ff](?=Users)|(?:(?<![A-Za-z0-9._~-])|(?<=%[0-9A-Fa-f]{2}))%2[Ff](?=home))(?P<root>Users|home)%2[Ff])"
-    r"(?P<name>(?!\$)(?:[^\s%&?#\"\x27`<>/\\|;,(){}\[\]]|%(?!2[Ff36]|3[Ff])[0-9A-Fa-f]{2})++)"
+    r"(?P<pre>%2[Ff](?P<root>Users|home)%2[Ff])(?P<name>(?!\$)(?:[\w.~@$+-]|%20|%27(?=[A-Za-z])|%[89A-Fa-f][0-9A-Fa-f])++)"
 )
 
 
@@ -655,21 +653,24 @@ def percent_home_repl(m: re.Match[str]) -> str:
 
 # An address with %40 for @. A local part may start right after another percent escape (mail%3Dname%40host). No image name (icon%402x.png).
 PERCENT_MAIL = re.compile(
-    r"(?:(?<![A-Za-z0-9._+%-])|(?<=%[0-9A-Fa-f]{2})(?<!%2[BbEe]))(?P<local>(?:[A-Za-z0-9._+-]|%2[BbEe7]|%[89A-Fa-f][0-9A-Fa-f])++)%40(?!\d++(?:\.\d++)?x[.-]|\d++\.\d)"
+    r"(?:(?<![A-Za-z0-9._+%-])|(?<=%[0-9A-Fa-f]{2})(?<!%2[BbEe7])(?<!%[89A-Fa-f][0-9A-Fa-f]))(?P<local>(?:[A-Za-z0-9._+-]|%2[BbEe7]|%[89A-Fa-f][0-9A-Fa-f])++)%40(?!\d++(?:\.\d++)?x[.-]|\d++\.\d)"
     r"(?P<domain>(?:[A-Za-z0-9-]++\.)+[A-Za-z]{2,}+)(?![A-Za-z0-9-])"
 )
 
 
 FILE_ENDINGS = {
-    "css", "gif", "gz", "html", "ico", "jar", "jpeg", "jpg", "js", "json", "lock", "map", "mjs", "pdf", "png", "svg", "tar", "tgz", "toml", "ts", "txt",
+    "css", "gif", "gz", "html", "ico", "jar", "jpeg", "jpg", "js", "json", "lock", "mjs", "pdf", "png", "svg", "tar", "tgz", "toml", "ts", "txt",
     "webp", "whl", "yaml", "yml",
 }
 
 
 def percent_mail_repl(m: re.Match[str]) -> str:
     local, domain = m.group("local").lower(), m.group("domain").lower()
-    if domain.rpartition(".")[2] in FILE_ENDINGS:
-        # icon%40dark.png and v%40latest.json are names of files.
+    stem = domain
+    while stem.rpartition(".")[2] in FILE_ENDINGS:
+        stem = stem.rpartition(".")[0]
+    # icon%40dark.png and v%40latest.json are names of files, but name%40host.example.png holds an address.
+    if stem != domain and "." not in stem:
         return m.group(0)
     if domain in ("users.noreply.github.com", "example.com", "example.org") or (local, domain) == ("noreply", "anthropic.com"):
         return m.group(0)
@@ -1978,8 +1979,8 @@ def add_leftovers(rules: Rules, terms: list[str], shield: Shield, nonce: str, *,
         # WHY at least 3 letters or digits of its own (the floor of term_problem): a form that is only a label or ~ would hide every such label.
         ends = "\"\x27\\"
         changed = {form.strip(ends) for form in rendered if form != term}
-        # WHY one is enough beside an underscore: USER_li is the rest of a term, and no label stands like that on its own.
-        forms |= {form for form in changed if sum(c.isalnum() for c in REWRITTEN.sub("", form)) >= (1 if NAME_LABEL_REST.search(form) else 3)}
+        # WHY two are enough beside an underscore: USER_li is the rest of a term. One would hide a name such as USER_1 of a program.
+        forms |= {form for form in changed if sum(c.isalnum() for c in REWRITTEN.sub("", form)) >= (2 if NAME_LABEL_REST.search(form) and not REWRITTEN.sub("", form).strip("_").isdigit() else 3)}
     return rules._replace(leftovers=leftover_regex(list(forms), nonce, edge_aware=file_terms))
 
 

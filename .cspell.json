@@ -602,7 +602,10 @@
     "Fjos",
     "Fapi",
     "Ffeed",
-    "Darjt"
+    "Darjt",
+    "Fdana",
+    "Fbin",
+    "Fvar"
   ],
   "overrides": [
     {

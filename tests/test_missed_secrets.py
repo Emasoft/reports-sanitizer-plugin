@@ -553,6 +553,14 @@ QUOTE = chr(34)
         "curl " + BS + QUOTE + "a " * 50_000,
         "curl " + (BS + QUOTE + "a") * 50_000,
         "%C3%A9" * 30_000,
+        "%E3%81%82" * 18_000 + " a%40b.io",
+        "%27" * 50_000 + " a%40b.io",
+        "curl " + ";a" * 80_000,
+        "curl " + "| " * 80_000,
+        "passwords=ab;" + "a." * 80_000,
+        "passwords=ab;x(" + "a," * 80_000,
+        "passwords=user." + "a." * 80_000,
+        "a%40b" + ".png" * 40_000,
     ],
 )
 def test_new_patterns_are_linear(text: str) -> None:
@@ -635,10 +643,8 @@ def test_review_percent_forms_and_card_numbers(clean: Cleaner, text: str, expect
         "pkg%401.0.0-beta.tgz",
         "HEAD%40main.lock",
         "v%40latest.json",
-        "%2Fapi%2Fv1%2Fhome%2Ffeed",
         "token=req.query.t;res2.send(t)",
         "f(password=None,validators2)",
-        "seed=1,token=1,offset12345",
         "self.passwords = self._load2()",
         "secrets = load_secrets_v2()",
         "passwords = args.password2",
@@ -675,3 +681,66 @@ def test_review_a_provider_key_behind_a_backslash_is_hidden(clean: Cleaner) -> N
 def test_review_a_text_that_holds_every_private_character_does_not_crash() -> None:
     text = "".join(map(chr, range(0xE000, 0xF900))) + f'{{"a": "x{NL}y"}}'
     assert sr.add_separators(text) == (text, "")
+
+
+# Found by a second review: the rules that keep code readable let these through.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "passwords=123,{}",
+        "secrets=true,{}",
+        "DB_PASS=decode_pw({})",
+        "passwords: os.getenv({})",
+        "passwords: config.keys[{}]",
+        "**Password:** user.{}",
+        "| password | e.{} |",
+        "docker login -u me -p e.{}",
+        "docker login -u me -p ../{}",
+        "curl -u admin:~/{} http://h",
+        "passwords=~/{}",
+        "passwords=ab;new({})",
+        "passwords=ab;var.Q({})x",
+        "passwords=ab;return!{}",
+        'curl -H "User-Agent: a (X11; Linux)' + BS + 't" -u admin:{} https://h.example',
+        'curl -d "name=a' + BS * 2 + 'b;c" -u admin:{} http://h',
+        'curl -w "%{{http_code}};%{{time_total}}' + NL + '" -u admin:{} h',
+        "| curl | -u admin:{} |",
+        "curl needs auth; use -u admin:{}",
+        "docker login -u me -p Ab|{}",
+    ],
+)
+def test_review_two_a_secret_beside_code_is_hidden(clean: Cleaner, text: str) -> None:
+    line = text.replace("{{", "{").replace("}}", "}").replace("{}", FAKE)
+    assert FAKE not in clean(line)
+    assert FAKE not in clean(json.dumps({"t": line}))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("%7B%22cwd%22%3A%22%2FUsers%2Fdana%22%2C%22n%22%3A1%7D", "%7B%22cwd%22%3A%22%2FUsers%2FUSER%22%2C%22n%22%3A1%7D"),
+        ("%2FUsers%2Fdana%3A%2Fusr%2Fbin", "%2FUsers%2FUSER%3A%2Fusr%2Fbin"),
+        ("**%2FUsers%2Fdana**: done", "**%2FUsers%2FUSER**: done"),
+        ("%2FUsers%2Fdana=1", "%2FUsers%2FUSER=1"),
+        ("%2FUsers%2FShared%22%7D", "%2FUsers%2FShared%22%7D"),
+        ("%2Fvar%2Fhome%2Fdana%2Fx", "%2Fvar%2Fhome%2FUSER%2Fx"),
+        ("vscode-remote://ssh-remote%2Bbox%2Fhome%2Fdana%2Fp", "vscode-remote://ssh-remote%2Bbox%2Fhome%2FUSER%2Fp"),
+        ('{"t": "a' + NL + '%2Fhome%2Fdana' + NL + 'z"}', '{"t": "a' + NL + '%2Fhome%2FUSER' + NL + 'z"}'),
+        ("avatar/dana%40corp-mail.io.png", "avatar/[REDACTED EMAIL]"),
+        ("dana%40corp-mail.io.tar.gz", "[REDACTED EMAIL]"),
+        ("dana%40corp.map", "[REDACTED EMAIL]"),
+    ],
+)
+def test_review_two_encoded_homes_and_addresses(clean: Cleaner, text: str, expected: str) -> None:
+    assert clean(text) == expected
+
+
+def test_review_two_a_short_rest_of_a_term_hides_no_name_of_a_program() -> None:
+    bun = shutil.which("bun")
+    assert bun is not None
+    shield = sr.Shield(bun)
+    try:
+        rules = sr.add_leftovers(sr.build_rules((["synthuser"], ["synthhost"], ["synthuser_1"]), ()), ["synthuser_1"], shield, "abcdefabcdef")
+        assert sr.sanitize_text("USER_10 $USER_1", rules, shield, "abcdefabcdef")[0] == "USER_10 $USER_1"
+    finally:
+        shield.close()
