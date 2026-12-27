@@ -195,9 +195,29 @@ def hide_params(params: list[str], *, hidden: bool) -> list[str]:
         # WHY more names, and any value that reads as a credential, once one was hidden: no other rule looks behind a &, and before, everything here was hidden.
         if hidden and kept == param and value and "[REDACTED" not in value and (qualifies(value) or PARAM_LOGIN.search(name)):
             kept = f"{name}=[REDACTED]"
+        # A password with an equals sign in it: its start stands where a name does.
+        if hidden and any(qualifies(part) for part in re.split(r"[_.\[\]-]", name)):
+            kept = "[REDACTED]"
         out.append(kept)
         hidden = hidden or "[REDACTED" in kept
     return out
+
+
+def hide_pieces(address: str) -> str:
+    """A link address behind a hidden value, without the pieces that read as a credential: main hid all of it, and no other rule reads it again."""
+    host = re.match(r"https?://[^/?#]*", address)
+    start = host.end() if host else 0
+    path, mark, query = address[start:].partition("?")
+
+    def clear(piece: re.Match[str]) -> str:
+        # WHY decoded: an encoded & or = joins two pieces into one that has no sign between them.
+        parts = re.split(r"[/?&=#;,:\s]", unquote(unquote(piece[0])))
+        return "[REDACTED]" if any(qualifies(part) for part in parts) else piece[0]
+
+    kept = "&".join(hide_params(query.split("&"), hidden=True)) if mark else ""
+    # The host is judged for a login only: a name such as web01.example.com reads as a credential and is none.
+    login = "[REDACTED]" if "@" in address[:start] else address[:start]
+    return login + re.sub(r"[^/?&=#;,\[\]]+", clear, path) + mark + re.sub(r"[^/?&=#;,\[\]]+", clear, kept)
 
 
 def split_markup(line: str, value: str) -> tuple[str, str]:
@@ -205,15 +225,15 @@ def split_markup(line: str, value: str) -> tuple[str, str]:
     link = LINK_END.search(value)
     if link and line.count("[") > line.count("]") and qualifies(value[: link.start()]):
         # The address is judged on its own: it can hold a credential, also a short one in its query.
-        address, mark, query = CRED.sub(cred_repl, link["address"]).partition("?")
-        params = "&".join(hide_params(query.split("&"), hidden=False))
-        return value[: link.start()], f"]({address}{mark}{params})" + value[link.end("address") + 1 :]
+        address = hide_pieces(CRED.sub(cred_repl, link["address"]))
+        return value[: link.start()], f"]({address})" + value[link.end("address") + 1 :]
     opened = {tag.lower() for tag in OPEN_TAG.findall(line)}
     tag = next((tag for tag in CLOSE_TAG.finditer(value) if tag["name"].lower() in opened), None)
     if tag and qualifies(value[: tag.start()]):
         after = value[tag.end() :]
         # WHY only markup without a credential: other text behind the tag is not clearly outside the value, and it is not read again.
-        return value[: tag.start()], tag[0] + (after if after.startswith("<") and not CRED.search(after) else "")
+        clear = after.startswith("<") and not CRED.search(after) and not any(qualifies(part) for part in re.split(r"[<>=&;]", after))
+        return value[: tag.start()], tag[0] + (after if clear else "")
     return value, ""
 
 
@@ -719,6 +739,10 @@ def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, in
     return spans
 
 
+# How much of an encoded copy is looked up first, so that many copies cost no more than one. WHY 45: the shortest hidden key, a header and 16 characters, is longer.
+COPY_START = 45
+
+
 def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
     """Swap every private key and every header that is only mentioned for a sentinel [JANITOR-REDACTED:rs<nonce>k<i>]. Returns the text, for each sentinel
     the header to put back (None: a key, it becomes the label), and the number of keys."""
@@ -748,14 +772,17 @@ def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
             out += [text[pos:start], sentinel(original)]
             pos = end
     text = "".join(out) + text[pos:]
-    # WHY the copies: the core also hid a hidden key where the same text holds it URL-encoded.
+    # WHY the copies: the core also hid a hidden key where the same text holds it URL-encoded. A cut key has no footer, so the copy itself says where it ends.
     first, *rest = text.split("-----BEGIN%20")
     pieces = [first]
+    by_start: dict[str, list[str]] = {}
+    for copy in copies:
+        by_start.setdefault(copy[:COPY_START], []).append(copy)
     for part in rest:
-        footer = part.find("-----END%20")
-        end = part.find("-----", footer + 11) + 5
-        copied = footer >= 0 and end > 4 and "-----BEGIN%20" + part[:end] in copies
-        pieces.append(sentinel(None) + part[end:] if copied else "-----BEGIN%20" + part)
+        block = "-----BEGIN%20" + part
+        # The longest first: a cut copy can be the start of a whole one.
+        copy = max((c for c in by_start.get(block[:COPY_START], []) if block.startswith(c)), key=len, default="")
+        pieces.append(sentinel(None) + block[len(copy) :] if copy else block)
     return "".join(pieces), kept, hidden
 
 

@@ -307,6 +307,53 @@ def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
     assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
 
 
+def test_a_credential_in_the_place_of_a_parameter_name_is_hidden(clean: Clean) -> None:
+    second = "hunter2" * 2
+    assert second not in clean(f"GET /a?token={VALUE}&{second}user=1&page=2 x\n")
+    assert clean(f"GET /a?token={VALUE}&utm_source2=x&page=2 x\n") == "GET /a?token=[REDACTED]&utm_source2=x&page=2 x\n"
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "](https://h.example/a?PGPASSWORD={v})",
+        "](https://h.example/a?page=2&jwt={v})",
+        "](https://h.example/a?page=2%26jwt%3D{v})",
+        "](https://h.example/{v}/x)",
+        "](https://h.example/a#jwt={v})",
+        "](./{v})",
+    ],
+)
+def test_no_second_credential_stays_in_a_kept_link(clean: Clean, kept: str) -> None:
+    second = "hunter2" * 2
+    out = clean(f"[password={VALUE}{kept.format(v=second)} more\n")
+    assert second not in out
+    assert out.startswith("[password=[REDACTED]](") and out.endswith(") more\n")
+
+
+def test_a_login_in_a_link_behind_a_credential_is_hidden(clean: Clean) -> None:
+    second = "hunter2" * 2
+    login = ":".join(["u", second])
+    assert second not in clean(f"[password={VALUE}](https://{login}@h.example/a) more\n")
+
+
+def test_an_ordinary_link_behind_a_credential_stays(clean: Clean) -> None:
+    for address in ("https://web01.example.com:8443/docs/help.html?page=2&sort=asc#top", "./docs/setup.md", "#install", "/wiki/Main_Page"):
+        assert clean(f"[password={VALUE}]({address}) more\n") == f"[password=[REDACTED]]({address}) more\n"
+
+
+def test_no_second_credential_stays_behind_a_closing_tag(clean: Clean) -> None:
+    second = "hunter2" * 2
+    assert clean(f"<td>password={VALUE}</td><td>{second}</td> x\n") == "<td>password=[REDACTED]</td> x\n"
+    assert clean(f"<td>password={VALUE}</td><td>ok</td> x\n") == "<td>password=[REDACTED]</td><td>ok</td> x\n"
+
+
+def test_an_encoded_copy_of_a_cut_key_is_hidden_far_from_it(clean: Clean) -> None:
+    far = "A line of prose.\n" * 150
+    for key in ("\n".join([begin(), *body()]), f"{begin()}\n{body()[0][:16]}"):
+        assert clean(f"{key}\n\n\n{far}curl -d key={quote(key, safe=str())} x\n") == f"{LABEL}\n\n\n{far}curl -d key={LABEL} x\n"
+
+
 @pytest.mark.parametrize("param", ["dbPassword=hunter", "password:hunter", "pwd=[REDACTED]hunter", "next=" + quote(quote("http://h/?pwd=hunter", safe=""), safe="")])
 def test_kept_parameters_do_not_show_a_named_value(clean: Clean, param: str) -> None:
     out = clean(f"GET /a?token={VALUE}&{param}&page=2\n")
