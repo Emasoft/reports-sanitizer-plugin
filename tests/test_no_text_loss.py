@@ -354,6 +354,29 @@ def test_an_ordinary_link_behind_a_credential_stays(clean: Clean) -> None:
         assert clean(f"[password={VALUE}]({address}) more\n") == f"[password=[REDACTED]]({address}) more\n"
 
 
+
+def test_a_second_credential_in_parts_of_letters_and_digits_leaves_no_digits(clean: Clean) -> None:
+    """A password can be cut at any sign, so digits stay only as a short number or a date under a name."""
+    for second in ("summer/2024", "2024/summer", "summer#471193", "471193"):
+        for address in (f"https://h.example/{second}", f"./docs/{second}", f"https://h.example/a?code={second}"):
+            assert clean(f"[password={VALUE}]({address}) more\n") == "[password=[REDACTED]]([REDACTED]) more\n"
+        assert clean(f"GET /a?token={VALUE}&code={second}&page=2 x\n") == "GET /a?token=[REDACTED]&code=[REDACTED]&page=2 x\n"
+        assert clean(f"<td>password={VALUE}</td><td>{second}</td> x\n") == "<td>password=[REDACTED]</td> x\n"
+
+
+def test_a_short_number_or_a_date_behind_a_credential_stays(clean: Clean) -> None:
+    """Three digits: four can be a PIN."""
+    for kept in ("page=2", "limit=100", "zoom=1.5", "from=2026-12-27", "page=2#top"):
+        assert clean(f"(GET /a?token={VALUE}&{kept}) x\n") == f"(GET /a?token=[REDACTED]&{kept}) x\n"
+    for hidden in ("year=2024", "port=8080", "page=2#4711", "page=2.4711", "from=2026-12-275", "page=2!summer"):
+        name = hidden.partition("=")[0]
+        assert clean(f"GET /a?token={VALUE}&{hidden} x\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED] x\n"
+
+
+def test_digits_around_a_label_in_a_parameter_are_hidden(clean: Clean) -> None:
+    assert clean(f"GET /a?token={VALUE}&code=[REDACTED]471193&page=2 x\n") == "GET /a?token=[REDACTED]&code=[REDACTED]&page=2 x\n"
+
+
 def test_no_second_credential_stays_behind_a_closing_tag(clean: Clean) -> None:
     second = "hunter2" * 2
     assert clean(f"<td>password={VALUE}</td><td>{second}</td> x\n") == "<td>password=[REDACTED]</td> x\n"

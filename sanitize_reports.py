@@ -109,6 +109,10 @@ URL_PARAM = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_]*\])?=")
 LINK_END = re.compile(r"\]\((?P<address>(?:https?://|#|\.?/)[^()\s]*)\)[^\w\s]{0,3}$")
 OPEN_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*)?>")
 CLOSE_TAG = re.compile(r"</(?P<name>[A-Za-z][A-Za-z0-9]*)>")
+# An encoded sign (%20, %2F), also encoded more than once.
+ENCODED_SIGN = re.compile(r"%(?:25)*(?:2[0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|7[B-Eb-e])")
+# A number as a page or a limit has it, or a date; a fragment of words and up to three signs can follow. WHY three digits: four can be a PIN.
+SHORT_NUMBER = re.compile(r"(?:[0-9]{1,3}(?:\.[0-9]{1,3})?|[0-9]{4}-[0-9]{2}-[0-9]{2})(?:#[A-Za-z_-]*)?[^\w%]{0,3}")
 NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-"
 # The names the core reads as a secret, and signatures: a parameter with such a name stays hidden after a hidden one, whatever its value looks like.
 PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
@@ -185,11 +189,16 @@ def hide_param(param: str) -> str:
     return param if not value or re.fullmatch(r"\[REDACTED(?:[^\[\]]*\])?", value) else f"{name}=[REDACTED]"
 
 
-def mixes(text: str) -> bool:
-    """Letters and digits together. Page numbers, dates and words do not mix; most passwords, ids and hashes do."""
-    # WHY only encoded signs are left out: hello%20world mixes nothing, but %4B in a password is no encoded letter, since nobody encodes those.
-    plain = re.sub(r"%(?:25)*(?:2[0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|7[B-Eb-e])", " ", text)
-    return bool(re.search(r"[A-Za-z]", plain) and re.search(r"\d", plain))
+def holds_digit(text: str) -> bool:
+    # WHY only encoded signs are left out: hello%20world holds no digit, but %4B in a password is no encoded letter, since nobody encodes those.
+    return bool(re.search(r"\d", ENCODED_SIGN.sub(" ", text)))
+
+
+def harmless(text: str) -> bool:
+    """A value behind a hidden credential that can stay: without a digit, or one short number or date alone."""
+    # WHY no digit at all, and not only no mix of letters and digits: a password can hold any of the signs that part a URL (summer/2024), and then
+    # each piece of it is all letters or all digits. A piece of letters alone cannot be told from a word; the README names that limit.
+    return not holds_digit(text) or bool(SHORT_NUMBER.fullmatch(text))
 
 
 def names_login(name: str) -> bool:
@@ -198,15 +207,16 @@ def names_login(name: str) -> bool:
 
 def hide_params(params: list[str]) -> list[str]:
     """The parameters of a URL behind a hidden credential, judged one by one."""
-    # WHY so strict, where a harmless id goes too: main hid all of this, no other rule looks behind a &, and a password can hold any of the signs that
-    # part a URL, so that each piece of it looks harmless when only 8 characters count.
+    # WHY so strict, where a harmless id goes too: before, all of this was hidden, and no other rule looks behind a &.
     out = []
     for param in params:
         name, _, value = param.partition("=")
-        if not URL_PARAM.match(param) or mixes(name):
+        # A label inside the value says nothing about the text around it.
+        shown = re.sub(r"\[REDACTED(?:[^\[\]]*\])?", "", value)
+        if not URL_PARAM.match(param) or holds_digit(name):
             # Not a name and a value: it can be a part of the password before it.
             out.append("[REDACTED]")
-        elif value and "[REDACTED" not in value and (mixes(value) or names_login(name)):
+        elif shown and (not harmless(shown) or names_login(name)):
             out.append(f"{name}=[REDACTED]")
         else:
             out.append(hide_param(param))
@@ -214,15 +224,18 @@ def hide_params(params: list[str]) -> list[str]:
 
 
 def harmless_address(address: str) -> bool:
-    """A link address that holds no credential: none of its parts mixes letters and digits, and none stands under the name of a login."""
+    """A link address that holds no credential: each of its parts is harmless, and none stands under the name of a login."""
     host = re.match(r"https?://[^/?#@]*(?=[/?#]|$)", address)
-    # WHY the host is not judged: web01.example.com mixes them and is none. A login before it (user:password@) is no host here, so the address goes.
+    # WHY the host is not judged: web01.example.com has digits and is no credential. A login before it (user:password@) is no host here, so the address goes.
     rest = address[host.end() :] if host else address
     if not host and "://" in address:
         return False
-    parts = re.split(r"[/?&#;]", rest)
-    pairs = [part.partition("=") for part in parts]
-    return not any(mixes(name) or mixes(value) or (value and names_login(name)) for name, _, value in pairs)
+    for part in re.split(r"[/?&#;]", rest):
+        name, _, value = part.partition("=")
+        # A number needs a name (page=2): a part of digits alone (/2024) can be the end of a password.
+        if holds_digit(name) or not harmless(value) or (value and names_login(name)):
+            return False
+    return True
 
 
 def split_markup(line: str, value: str) -> tuple[str, str]:
@@ -237,7 +250,7 @@ def split_markup(line: str, value: str) -> tuple[str, str]:
         after = value[tag.end() :]
         # WHY only markup and plain words: other text behind the tag is not clearly outside the value, and it is not read again.
         words = re.sub(r"</?[A-Za-z][A-Za-z0-9]*>", "", after)
-        clear = after.startswith("<") and not mixes(words) and "=" not in words and "[REDACTED" not in words
+        clear = after.startswith("<") and not holds_digit(words) and "=" not in words and "[REDACTED" not in words
         return value[: tag.start()], tag[0] + (after if clear else "")
     return value, ""
 
