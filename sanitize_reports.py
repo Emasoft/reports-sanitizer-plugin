@@ -699,6 +699,24 @@ def neutralize_controls(text: str) -> tuple[str, int]:
     return shown, removed + escaped
 
 
+def hide_rests(text: str, kinds: list[str], nonce: str) -> str:
+    """Hide what is left of an unquoted value behind the parked marker of an assignment."""
+    # WHY: since v0.4.x the core hides such a value itself, but only up to one of these characters, and CRED then no longer sees one value:
+    # password=<8 characters>&<the rest> showed the rest. The end is that of the CRED value class, so only a closing sign can stay that CRED hid.
+    # A label inside the rest is not cut: it can hold a space, where the rest would end.
+    rest = re.compile(rf"\[REDACTED-{nonce}-(\d+)\](?P<rest>[&|<>#()\[\]{{}}`\\](?:(?!\[(?:JANITOR-)?REDACTED)[^\s\"\x27,;])*)")
+
+    def hide(m: re.Match[str]) -> str:
+        # The backslashes at the end belong to the quote or the line break after them, as in cred_repl.
+        inner = m["rest"].rstrip("\\")
+        # Brackets and signs alone close something around the value: (password=...) keeps its bracket.
+        if kinds[int(m[1])] != "assignment" or not re.search(r"[^\W_]", inner):
+            return m[0]
+        return m[0][: m.start("rest") - m.start()] + m["rest"][len(inner) :]
+
+    return rest.sub(hide, text)
+
+
 def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_terms: bool = False) -> tuple[str, Counter[str]]:
     """Run Core, Python, email, home and terms in order, restoring original markers whose sentinels survive Core."""
     text, control_hits = neutralize_controls(text)
@@ -721,7 +739,7 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
 
     parked = SHIELD_MARK.sub(park, shielded)
     restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}x(\d+)\]", lambda m: originals[int(m.group(1))], parked)
-    pre_done, counts = apply_rules(restored, rules.pre)
+    pre_done, counts = apply_rules(hide_rests(restored, kinds, nonce), rules.pre)
     # WHY the email pass is a shield op run here and no longer a Python regex rule (TRDD-L1I0FP5T step B): the email rule is shared with the live shield, so the address grammar lives in the core only. It runs exactly where the old EMAIL rule ran (after the cred and url rules, so a url password is already a label; before the home op and the identity terms), which keeps the --group ssh-login output as it was.
     # The labels and the markers already in the text are swapped for sentinels again, as for the first call, so a literal marker in a report is never relabelled. The op hides git clone addresses too (rule G off), so this tool hides nothing less than the Python rule did.
     emailed, email_hits = shield.email(PROTECT.sub(protect, pre_done))

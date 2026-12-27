@@ -191,6 +191,29 @@ def test_c_unquoted_values_still_hidden_as_before(tmp_path: Path) -> None:
     assert out == "secret=[REDACTED]\npassword=[REDACTED]\napi_key=[REDACTED]\n"
 
 
+@pytest.mark.parametrize("name", ["password", "session_key", "API_TOKEN", "cookie"])
+def test_no_part_of_an_unquoted_value_stays_behind_the_marker(tmp_path: Path, name: str) -> None:
+    """The core ends a value at some signs; the rest of the password must not stay readable, in the middle and at the end of a line."""
+    values = ["Zq7" + "Lm4Xw" + sign + "uz9" + "SSk2M" for sign in "&|<>#()[]{}!$%*+/?@^~`" + chr(92)]
+    want = f"use {name}=[REDACTED] now\n{name}=[REDACTED]\n" * len(values)
+    out = sanitize(tmp_path, "".join(f"use {name}={value} now\n{name}={value}\n" for value in values))
+    assert out == want
+    assert sanitize(tmp_path, out) == want
+
+
+def test_what_closes_around_a_value_stays(tmp_path: Path) -> None:
+    value = "Zq7" + "Lm4Xw9Kt2"
+    text = f"call (password={value}) and [password={value}], then {{password={value}}}\n"
+    assert sanitize(tmp_path, text) == text.replace(value, "[REDACTED]")
+
+
+def test_a_label_and_json_behind_a_value_stay_whole(tmp_path: Path) -> None:
+    value = "Zq7" + "Lm4Xw9Kt2"
+    line = json.dumps({"t": f"password={value}&x[REDACTED TOKEN] \"password={value}&uz9\" end", "n": 1})
+    out = sanitize(tmp_path, line + "\n")
+    assert json.loads(out) == {"t": "password=[REDACTED][REDACTED TOKEN] \"password=[REDACTED]\" end", "n": 1}
+
+
 def test_c_call_after_key_is_hidden(tmp_path: Path) -> None:
     """Rule c: a function call after token = is redacted like any value (TRDD-W8HNAI93)."""
     out = sanitize(tmp_path, "token = getToken2(x)\n")
