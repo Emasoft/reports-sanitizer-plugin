@@ -122,13 +122,11 @@ NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
 # The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
 PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
-# More login names, for a parameter that follows a hidden credential: a word of the name, or the end of one.
-LOGIN_WORDS = {
-    "assertion", "auth", "authorization", "bearer", "cookie", "credential", "credentials", "csrf", "dbpass", "dsn", "email", "jwt", "key", "login",
-    "mail", "mnemonic", "nonce", "otp", "pass", "passphrase", "pat", "pin", "pwd", "secret", "secrets", "sig", "signature", "sshpass", "ticket",
-    "token", "user", "username", "userpass",
-}
-LOGIN_ENDS = ("password", "passwords", "passwd", "passcode", "passwort", "apikey", "passkey", "sshkey")
+# More login names, for a parameter that follows a hidden credential. WHY anywhere in the name: accesstoken, clientsecret and loginname are written as
+# one word too. That hides a harmless author or compass as well, as it was before.
+LOGIN_PART = re.compile(r"token|secret|login|logon|user|auth|cookie|cred|pass|pwd|mail|session|signature|bearer|csrf|xsrf|jwt|nonce|ticket|mnemonic|assertion|key")
+# Too short to be looked for inside a word (shipping holds pin): userpin is found by its user, otpvalue is not. The README names that limit.
+LOGIN_WORDS = {"dsn", "otp", "pat", "pin", "sig"}
 # WHY apart: session_id is the session itself, while user_id or token_id only names something.
 SESSION_WORDS = {"session", "sessionid", "sessid", "sid", "phpsessid", "jsessionid"}
 # token_type=bearer and password_length are about a credential and hold none. WHY not the longer list of PARAM_ABOUT: user_name, login_hint and
@@ -232,7 +230,7 @@ def names_login(name: str) -> bool:
         return True
     if plain.rpartition("_")[2] in MEASURE_WORDS:
         return False
-    return bool(words & LOGIN_WORDS) or any(word.endswith(LOGIN_ENDS) for word in words) or hide_param(f"{plain}=x") != f"{plain}=x"
+    return bool(words & LOGIN_WORDS) or bool(LOGIN_PART.search(plain)) or hide_param(f"{plain}=x") != f"{plain}=x"
 
 
 def decoded(text: str) -> str:

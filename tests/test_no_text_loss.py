@@ -314,9 +314,9 @@ def test_a_login_name_is_seen_in_every_form(clean: Clean, name: str, form: str) 
 
 
 def test_a_name_in_camel_case_is_seen(clean: Clean) -> None:
-    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id", "user_id", "user_name", "userName", "user[name]", "login_hint", "password_hint", "secret_name", "key_file"):
+    for name in ("newPassword", "authNew", "userToken", "sessionId", "session_id", "user_id", "user_name", "userName", "user[name]", "login_hint", "password_hint", "secret_name", "key_file", "accesstoken", "clientsecret", "loginname", "authtoken", "userpin", "mypass", "apikey", "keyvalue"):
         assert clean(f"GET /a?token={VALUE}&{name}=correct-horse&page=2\n") == f"GET /a?token=[REDACTED]&{name}=[REDACTED]&page=2\n"
-    for name in ("token_type", "tokenType", "password_length", "compass", "monkey", "client_id", "page_name"):
+    for name in ("token_type", "tokenType", "password_length", "client_id", "page_name"):
         assert clean(f"GET /a?token={VALUE}&{name}=bearer&page=2\n") == f"GET /a?token=[REDACTED]&{name}=bearer&page=2\n"
 
 
@@ -329,7 +329,7 @@ def test_an_encoded_address_or_home_folder_behind_a_credential_is_hidden(clean: 
 
 
 def test_harmless_parameters_after_a_credential_stay(clean: Clean) -> None:
-    rest = "page=2&sort=asc&compass=north&spin=left&status=200&lang=en-US&q=hello+world&from=2026-12-27"
+    rest = "page=2&sort=asc&heading=north&spin=left&status=200&lang=en-US&q=hello+world&from=2026-12-27"
     assert clean(f"GET /a?token={VALUE}&{rest} HTTP/1.1\n") == f"GET /a?token=[REDACTED]&{rest} HTTP/1.1\n"
 
 
