@@ -59,11 +59,14 @@ secret_scan_range() {
     # brand-new branch (remote side all-zeros) start from the default branch tip
     # so inherited history is not re-scanned; if none resolves, scan the whole
     # branch (a fresh repo has no inherited content to false-positive on).
+    # WHY only the REMOTE-TRACKING default tip: the local default branch can hold
+    # commits never pushed, and they would go out unscanned below the scan start.
+    # WHY cat-file: a remote tip this clone does not have bounds no scan.
     base=""
     if [ "$2" != "$ZERO" ]; then
-        base="$2"
+        if git cat-file -e "$2^{commit}" 2>/dev/null; then base="$2"; fi
     elif [ -n "$default_branch" ]; then
-        base="$(git rev-parse --verify --quiet "origin/$default_branch" 2>/dev/null              || git rev-parse --verify --quiet "$default_branch" 2>/dev/null || true)"
+        base="$(git rev-parse --verify --quiet "refs/remotes/origin/$default_branch^{commit}" 2>/dev/null || true)"
     fi
     # Issue #213 — `$3` is the branch name on the REMOTE side, which need not
     # exist locally: `git push origin HEAD:refs/heads/some-name` makes
@@ -71,12 +74,16 @@ secret_scan_range() {
     # 0. `--fail` only fires on a secret FOUND, so a scan that never looked was
     # indistinguishable from a clean one and the push was allowed. Resolve the
     # ref ourselves first and fail closed, which is what the header promises.
-    if ! git rev-parse --verify --quiet "$3" >/dev/null 2>&1; then
-        echo "BLOCKED: cannot secret-scan this push — the pushed branch name '$3'" >&2
-        echo "         does not resolve to a local ref, so trufflehog would scan" >&2
-        echo "         0 bytes and exit 0 (an unscanned push, not a clean one)." >&2
-        echo "         Push a real local branch (git push origin <branch>), or" >&2
-        echo "         push through scripts/publish.py." >&2
+    # WHY both names must be the pushed commit ($1): `git push origin dirty:feat`
+    # sends the commits of dirty while the scan read the local feat, and a tag
+    # named feat wins over the branch when trufflehog resolves the bare name.
+    if [ "$(git rev-parse --verify --quiet "refs/heads/$3^{commit}" 2>/dev/null)" != "$1" ] ||
+        [ "$(git rev-parse --verify --quiet "$3^{commit}" 2>/dev/null)" != "$1" ]; then
+        echo "BLOCKED: cannot secret-scan this push — '$3' is not a local branch at" >&2
+        echo "         the pushed commit (or a tag has the same name), so the scan" >&2
+        echo "         would read other commits than the ones being sent." >&2
+        echo "         Push a local branch under its own name (git push origin" >&2
+        echo "         <branch>), or push through scripts/publish.py." >&2
         return 1
     fi
     if [ -n "$base" ]; then
