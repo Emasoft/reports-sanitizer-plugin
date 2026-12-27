@@ -33,6 +33,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, NoReturn
+from urllib.parse import quote, unquote
 
 # WHY a timeout on the git call: a git that hangs (an index lock, a stalled network filesystem) must stop the run with an
 # error, never wait forever. main turns the TimeoutExpired into its usual one-line error.
@@ -100,6 +101,19 @@ URL_PORT_QUERY = re.compile(r"[0-9]{1,5}\?[^#=]*=")
 URL_SCHEME_CHAR = re.compile(r"[A-Za-z0-9+.-]")
 URL_SCHEME_START = re.compile(r"\b[A-Za-z]")
 # Maven <password>, .npmrc _authToken and Docker Hub dckr_ tokens are hidden by the shield core since janitor 9dcaa0a3 (labels mapped in LEGACY_KINDS).
+# What may stand right before a key: an opening bracket, a code tick or bold, then nothing or a shell word such as export.
+CRED_OPENER = re.compile(r"(?P<open>(?:\*\*|[(\[{`])+)(?:(?:export|set|setx|env|declare|local|readonly|const|let|var)[ \t]+|--?)?$")
+CLOSERS = {"(": ")", "[": "]", "{": "}", "`": "`", "**": "**"}
+URL_PARAM = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_]*\])?=")
+# The end of [text](address), with at most three signs after it. WHY three: a longer look at each link would be quadratic on a run of links.
+LINK_END = re.compile(r"\]\((?P<address>(?:https?://|#|\.?/)[^()\s]*)\)[^\w\s]{0,3}$")
+OPEN_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*)?>")
+CLOSE_TAG = re.compile(r"</(?P<name>[A-Za-z][A-Za-z0-9]*)>")
+NAME_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-"
+# The names the core reads as a secret, and signatures: a parameter with such a name stays hidden after a hidden one, whatever its value looks like.
+PARAM_NAME = re.compile(r"(?<![a-z0-9])(?:secrets?|token|cookie|password|passwd|passphrase|pwd|pass|(?:api|private|access|auth|secret|signing|encryption|session|master)[_.-]?key|credentials?|sig|signature)(?:[_.-][a-z0-9]+){0,8}\s*[:=]")
+# The same exemption as in the core: token_type or token_expires_in is about a secret and is none.
+PARAM_ABOUT = re.compile(r"[_.-](?:url|uri|endpoint|path|file|dir|name|type|expiry|expires|expires_at|expires_in|ttl|length|header|id|count|limit|size|prefix|env|var|mode|enabled|required|policy|hint|prompt|label|placeholder|field|format)\s*[:=]$")
 NOISY_NAMES = {"root", "user", "runner", "localhost"}
 # A detected host name with a domain. WHY no space: the macOS computer name is free text, and a dot in it starts no domain.
 QUALIFIED_HOST = re.compile(r"[\w-]+(?:\.[\w-]+)+")
@@ -149,6 +163,76 @@ LEGACY_KINDS = {
 }
 
 
+def qualifies(value: str) -> bool:
+    """An unquoted value reads as a credential: 8 or more characters with a letter and a digit. A parked marker always does."""
+    return len(value) >= 8 and bool(re.search(r"[A-Za-z]", value) and re.search(r"\d", value))
+
+
+def hide_param(param: str) -> str:
+    """One URL parameter after a hidden credential: kept, or its value hidden when it names a credential itself, also inside an encoded address."""
+    # WHY the breaks written as text are read as spaces: the text of the next line can stand in the same run, and its key would be glued to the n.
+    names = re.sub(r"\\+[nrt]", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", unquote(unquote(param)))).lower()
+    if not any(not PARAM_ABOUT.search(m.group(0)) for m in PARAM_NAME.finditer(names)):
+        return param
+    name, equals, value = param.partition("=")
+    if not equals:
+        return "[REDACTED]"
+    # A value that is one whole label stays, also the start of a label with a blank in it, where the value ends; other text after a label is a part of the value.
+    return param if not value or re.fullmatch(r"\[REDACTED(?:[^\[\]]*\])?", value) else f"{name}=[REDACTED]"
+
+
+def hide_params(params: list[str], *, hidden: bool) -> list[str]:
+    """URL parameters, judged one by one. hidden: a credential was hidden before them."""
+    out = []
+    for param in params:
+        # WHY only name=value: anything else behind a & can be a part of the password before it.
+        out.append(hide_param(param) if URL_PARAM.match(param) or not hidden else "[REDACTED]")
+        hidden = hidden or "[REDACTED" in out[-1]
+    return out
+
+
+def split_markup(line: str, value: str) -> tuple[str, str]:
+    """Cut the end of a Markdown link or of an HTML element off an unquoted value. line: what stands before the key on its line."""
+    link = LINK_END.search(value)
+    if link and line.count("[") > line.count("]") and qualifies(value[: link.start()]):
+        # The address is judged on its own: it can hold a credential, also a short one in its query.
+        address, mark, query = CRED.sub(cred_repl, link["address"]).partition("?")
+        params = "&".join(hide_params(query.split("&"), hidden=False))
+        return value[: link.start()], f"]({address}{mark}{params})" + value[link.end("address") + 1 :]
+    opened = {tag.lower() for tag in OPEN_TAG.findall(line)}
+    tag = next((tag for tag in CLOSE_TAG.finditer(value) if tag["name"].lower() in opened), None)
+    if tag and qualifies(value[: tag.start()]):
+        after = value[tag.end() :]
+        # WHY only markup without a credential: other text behind the tag is not clearly outside the value, and it is not read again.
+        return value[: tag.start()], tag[0] + (after if after.startswith("<") and not CRED.search(after) else "")
+    return value, ""
+
+
+def kept_after(text: str, start: int, query: bool, value: str) -> str:
+    """The end of an unquoted value that is not a part of it: the next URL parameters, or closing brackets. "" when the value is hidden whole.
+    start: where the key begins; query: an equals sign follows it; value: as written, or with a parked marker for the start that the core hid."""
+    line = text[max(0, start - 500) : start]
+    line = line[line.rfind("\n") + 1 :]
+    value, markup = split_markup(line, value)
+    if query and start and text[start - 1] in "?&":
+        first, *params = value.split("&")
+        # WHY only when the first value reads as a credential on its own: otherwise a part of a password would show.
+        if not qualifies(first):
+            return markup
+        # Before the first name=value a piece is hidden with the value.
+        clear = next((i for i, param in enumerate(params) if URL_PARAM.match(param)), len(params))
+        return "".join("&" + param for param in hide_params(params[clear:], hidden=True)) + markup
+    # WHY 64: the brackets and the shell word stand right before the key, so a longer look only costs time.
+    opener = CRED_OPENER.search(line[-64:])
+    marks = re.findall(r"\*\*|.", opener["open"]) if opener else []
+    for first_mark in range(len(marks)):
+        closing = "".join(CLOSERS[mark] for mark in reversed(marks[first_mark:]))
+        # WHY the count: a bracket that was opened inside the value is a part of it.
+        if value.endswith(closing) and all(value.count(CLOSERS[mark]) > value.count(mark) for mark in marks[first_mark:] if mark in "([{"):
+            return (closing if qualifies(value.removesuffix(closing)) else "") + markup
+    return markup
+
+
 def cred_repl(m: re.Match[str]) -> str:
     val = m.group("val")
     pre = m.group("pre")
@@ -173,7 +257,9 @@ def cred_repl(m: re.Match[str]) -> str:
         return m.group(0)
     # WHY there is no code-call skip (TRDD-W8HNAI93): skipping an identifier followed by ( showed passwords such as Summer2024(!) in clear; a code call after a credential key is redacted, and the trailing-backslash restore above keeps JSON valid.
     q = val[0] if quoted else ""
-    return f"{pre}{q}[REDACTED]{q}{tail}"
+    query = m.group("pre").endswith("=") and not m.group("q")
+    kept = "" if quoted else kept_after(m.string, m.start(), query, inner)
+    return f"{pre}{q}[REDACTED]{q}{kept}{tail}"
 
 
 def git_toplevel(directory: str) -> str | None:
@@ -375,6 +461,293 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
             continue
         text = rx.sub(wrapped, text)
     return text, counts
+
+
+# Private keys (guard_keys). WHY here and not left to the core or to PEM: both hide from a header to a footer or to the end of the text, so a report that only
+# mentions a header lost everything after it. Here the text after a header must look like key material to be hidden, and a header that is only mentioned is parked,
+# so the core never sees it. The header takes every header the core or PEM takes.
+KEY_HEADER = re.compile(r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?)-----|\[REDACTED PRIVATE KEY\]")
+# WHY the lookbehind: without it every backslash of a long run would scan the rest of the run.
+KEY_BREAK = re.compile(r"\r\n|[\r\n\u2028\u2029]|(?<!\\)\\+(?:r\\+n|[rn])")
+# Base64 characters as JSON writers escape them; what a copy from a web page or a terminal leaves inside a line (shown by neutralize_controls) is ignored.
+KEY_ESCAPE = re.compile(r"(?<!\\)\\+(?:/|u00(?:2[bBfF]|3[dD]))")
+KEY_NOISE = re.compile(r"<U\+[0-9A-F]{4,6}>|\\x[0-9a-f]{2}|(?<!\\)\\+t")
+# WHY possessive repeats (*+, ++): a pad and a run share the plus sign and the backslash, and giving characters back would be quadratic on a run of them.
+KEY_PAD = r"[\s\"',+\-|>#*\\]*+"
+KEY_PREFIX = re.compile(rf"{KEY_PAD}(?:\d{{1,7}}(?:[:|.)\u2192-]|\s){KEY_PAD})?")
+KEY_PREFIX_MAX = 16
+KEY_SUFFIX = " \t\xa0\"',;|\\)]}*"
+KEY_CONTENT = re.compile(r"=?[A-Za-z0-9+/]+={0,3}")
+KEY_RUN = re.compile(r"[A-Za-z0-9+/]{40,}={0,2}")
+KEY_INFO_NAME = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):\s")
+KEY_INFO = re.compile(r"[A-Z][A-Za-z0-9-]*:(?:\s|$)")
+# A hash of a commit or a file: its length and its letters are not those of a key line.
+KEY_DIGEST = re.compile(r"(?<![A-Za-z0-9+/=])(?:[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})(?![A-Za-z0-9+/=])")
+KEY_DIGITS = re.compile(r"\d+")
+# A name with two digits at most, or in camel case.
+KEY_NAMED = re.compile(r"(?:[a-z]+|[A-Z][a-z]+|[A-Z]+)[0-9]{0,2}|[A-Z]?[a-z]+(?:[A-Z][a-z]+)++")
+KEY_WORD = re.compile(r"[A-Z]?[a-z]{0,27}|[A-Z]{1,15}|[0-9]{1,15}")
+# The start of a key line that somebody cut: the dots, the closing quote or the tag right after it are not key text.
+# WHY the second form of the run: the pad takes a plus sign, which can be the last character before the padding.
+KEY_CUT = re.compile(rf"{KEY_PAD}(?P<run>(?:[A-Za-z0-9+/]|\\{{1,4}}(?:/|u002[bBfF]))++={{0,2}}+|(?<=\+)={{1,2}})(?=\.\.\.|\u2026|[\"'\\<])")
+# WHY not before a letter or a digit: the apostrophe of "don't" closes nothing.
+KEY_CLOSE = re.compile(r"<|(?P<slashes>\\*)[\"\x27](?![A-Za-z0-9])")
+KEY_AFFIX_MAX = 200
+KEY_NAME = re.compile(r"[^:=]*[:=]\s*")
+# How far below its last line with key text a key can go on, and after how many foreign lines a short line is no longer read as its end.
+KEY_REACH = 100
+KEY_GAP_MAX = 5
+
+
+class KeyLine(NamedTuple):
+    """One line after a header. kind: "" (empty), "body", "info" (Version: 1) or "other"; material: it holds 16 or more key characters; pure: the
+    length of its key text when the line holds nothing else and it looks random; odd: it holds nothing else, and that is no name; learned: only the text around another key line made it readable."""
+
+    kind: str
+    material: bool = False
+    pure: int = 0
+    odd: bool = False
+    learned: bool = False
+
+
+def key_material(run: str) -> bool:
+    """16 or more base64 characters that are not a word, a number or a path of such."""
+    return len(run) >= 16 and any(not KEY_WORD.fullmatch(part) for part in run.strip("=").split("/"))
+
+
+def random_run(run: str) -> bool:
+    # WHY no digit is asked of 40 characters: a random line of that length can have none; a long name in camel case is left out by named.
+    kinds = ("[a-z]", "[A-Z]") if len(run) >= 40 and not named(run) else ("[a-z]", "[A-Z]", "[0-9+]")
+    return key_material(run) and all(re.search(chars, run) for chars in kinds)
+
+
+def named(run: str) -> bool:
+    """A run made of names, numbers or a path of them, also with an equals sign after it (pwd="..."): not the short end of a key."""
+    # Two equals signs are the padding of a key, never an assignment.
+    return not run.endswith("==") and all(KEY_WORD.fullmatch(part) or KEY_NAMED.fullmatch(part) for part in run.strip("=").split("/"))
+
+
+def closes(text: str, line: int, cut: re.Match[str]) -> bool:
+    """The line that starts here is one run, and the string or the tag around the key ends right after it."""
+    close = KEY_CLOSE.match(text, cut.end())
+    if close is None or close["slashes"] is None or not cut["run"].endswith("="):
+        return close is not None
+    # WHY the count: after an equals sign the quote can open a value (pwd="..."). The quote that closes a JSON string has one backslash less than its breaks.
+    before = text[max(0, line - KEY_AFFIX_MAX) : line].rstrip("rn")
+    return text[line - 1 : line] in ("r", "n") and len(before) - len(before.rstrip("\\")) == len(close["slashes"]) + 1
+
+
+def judge_key_line(line: str) -> KeyLine:
+    prefix = KEY_PREFIX.match(line)
+    start = prefix.end() if prefix else 0
+    content = line[start:].rstrip(KEY_SUFFIX)
+    groups = content.split()
+    if len("".join(line[:start].split())) <= KEY_PREFIX_MAX:
+        # WHY: the prefix takes a plus sign as the mark of a diff line, but it is also a base64 character; before = or another plus it is key text.
+        if not content.strip("=") and line.rstrip(KEY_SUFFIX).endswith(("++", "+=", "+==")):
+            return KeyLine("body", odd=bool(content))
+        if not content:
+            return KeyLine("")
+        if KEY_CONTENT.fullmatch(content):
+            # An equals sign at the end of the line is padding, unless an empty value follows it (pwd="").
+            padded = content.endswith("=") and not line[start + len(content) :].startswith(("\"\"", "\x27\x27"))
+            return KeyLine("body", key_material(content), len(content) if random_run(content) else 0, padded or not named(content))
+        if len(groups) > 1 and all(KEY_CONTENT.fullmatch(group) for group in groups):
+            # WHY equal lengths for short groups: a key cut into columns has them, a sentence without punctuation does not.
+            columns = len(groups) > 2 and len(groups[0]) >= 4 and {len(group) for group in groups[:-1]} == {len(groups[0])}
+            if any(key_material(group) for group in groups) or (columns and sum(not KEY_WORD.fullmatch(group) for group in groups) > 1):
+                return KeyLine("body", True)
+    if any(key_material(run) for run in KEY_RUN.findall(KEY_DIGEST.sub("", line))):
+        return KeyLine("body", True)
+    # A key written on one line keeps its headers in front of it.
+    if KEY_INFO_NAME.match(line, start) and any(random_run(group) or (key_material(group) and not named(group)) for group in groups):
+        return KeyLine("body", True)
+    return KeyLine("info" if KEY_INFO.match(line, start) else "other")
+
+
+def after_affix(line: str, affix: list[str]) -> str | None:
+    """The rest of a line that starts like the affix (literal parts and, between them, any number), or None."""
+    pos = 0
+    for i, part in enumerate(affix):
+        if i % 2:
+            digits = KEY_DIGITS.match(line, pos)
+            if digits is None:
+                return None
+            pos = digits.end()
+        # WHY the dash: grep writes file:3: before a match and file-4- before the lines around it.
+        elif line[pos : pos + len(part)].replace(":", "-") == part.replace(":", "-"):
+            pos += len(part)
+        else:
+            return None
+    return line[pos:]
+
+
+# The text before and after the key text of a line, cut at its numbers; the text after it is stored reversed, so both are read from their outer end.
+Affixes = tuple[list[str], list[str]]
+
+
+def key_affixes(before: str, after: str) -> Affixes | None:
+    if len(before) > KEY_AFFIX_MAX or len(after) > KEY_AFFIX_MAX or not (before + after).strip():
+        return None
+    return re.split(r"(\d+)", before), re.split(r"(\d+)", after[::-1])
+
+
+def read_key_line(line: str, known: list[Affixes | None]) -> KeyLine:
+    """Judge a line as written, then without the text that stands around the header or around the last full key line (a log time, a file name, a tag)."""
+    best = judge_key_line(line)
+    for affixes in known:
+        if best.pure or best.kind == "" or (best.kind == "body" and not best.material):
+            break
+        if affixes is None:
+            continue
+        rest = after_affix(line, affixes[0])
+        inner = after_affix((line if rest is None else rest)[::-1], affixes[1])
+        if rest is None and (inner is None or not "".join(affixes[1]).strip()):
+            continue
+        judged = judge_key_line(inner[::-1] if inner is not None else rest or "")
+        if judged.pure or (judged.kind in ("", "body") and best.kind != "body") or (judged.kind == "info" and best.kind == "other"):
+            best = judged._replace(learned=True)
+    return best
+
+
+def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, int]]:
+    """The spans to hide for one header, up to the next header (limit). A span that starts at the header hides it; no such span: it is only mentioned."""
+    # WHY + 5: a footer and the next header can share their dashes.
+    footer = f"-----END {head.group(1)}-----"
+    stop = text.find(footer, head.end(), limit + 5)
+    whole = (head.start(), stop + len(footer))
+    region_end = limit if stop < 0 else stop
+    ends = [(m.start(), m.end()) for m in KEY_BREAK.finditer(text, head.end(), region_end)]
+    lines = list(zip([head.end(), *(end for _, end in ends)], [*(start for start, _ in ends), region_end], strict=True))
+
+    def plain(start: int, end: int) -> str:
+        return KEY_NOISE.sub("", KEY_ESCAPE.sub("/", PROTECT.sub(" ", text[start:end])))
+
+    window = max(0, head.start() - KEY_AFFIX_MAX)
+    before = KEY_BREAK.split(text[window : head.start()])
+    lead, trail = plain(head.start() - len(before[-1]), head.start()), plain(*lines[0])
+    # WHY twice: a name with an equals sign or a colon can stand before the first line only (key: > ...), and the rest of the lead before every line.
+    known: list[Affixes | None] = [None, key_affixes(lead, trail), key_affixes(KEY_NAME.sub("", lead, count=1), trail)]
+    spans: list[tuple[int, int]] = []
+    start: int | None = head.start()  # the start of the open part, None between two parts
+    last = head.end()  # the end of its last line with key text
+    clean = True  # every line so far is a key line
+    seen = written = learned = False  # key text was seen, any text was seen, a line was read only by the text around it
+    empty = gap = reached = 0  # reached: the number of the last line with key text
+    tail: tuple[int, int] | None = None  # the key-like lines at the end of the region
+
+    def hide(first: int, end: int) -> None:
+        # WHY the closing characters are given back: they close the string or the list that holds the key, not the key.
+        spans.append((first, first + len(text[first:end].rstrip(KEY_SUFFIX + "\r\n"))))
+
+    for i, (a, b) in enumerate(lines):
+        if i > reached + KEY_REACH:
+            tail = None
+            break
+        line = plain(a, b)
+        read = read_key_line(line, known)
+        # WHY the look at the next line: a tag after the header (<br>) is text around a key only when a key line ends with it too.
+        if i == 0 and read.kind == "other" and known[1] is not None and len(lines) > 1:
+            follower = plain(*lines[1])
+            if after_affix(follower[::-1], known[1][1]) is not None and read_key_line(follower, known).kind != "other":
+                read, learned = KeyLine(""), True
+        if read.kind == "body" and (run := KEY_RUN.search(line)):
+            known[0] = key_affixes(line[: run.start()], line[run.end() :])
+        # A label written by an earlier run stands for key text only inside a key: before it, the second run would hide more than the first.
+        if PROTECT.search(text, a, b) and not (seen or KEY_RUN.search(line)):
+            read = KeyLine("other")
+        elif not read.kind and PROTECT.search(text, a, b):
+            read = KeyLine("body")
+        foreign = read.kind == "other" or (read.kind == "info" and seen)
+        clean = clean and not foreign
+        if foreign and (start is not None or "-----BEGIN " in text[a:b]):
+            tail = None
+            if start is not None:
+                cut = KEY_CUT.match(text, a, b)
+                if cut and (random_run(cut["run"]) or (key_material(cut["run"]) and closes(text, a, cut)) or (seen and (not named(cut["run"]) or closes(text, a, cut)))):
+                    seen, last, reached = True, cut.end(), i
+                if seen:
+                    hide(start, last)
+                start = None
+            # Another block (a certificate) starts here: nothing after it belongs to this key.
+            if "-----BEGIN " in text[a:b]:
+                break
+            gap += 1
+        elif start is None:
+            # WHY 40 before any key text was seen: a shorter run after a mentioned header can be an id. After key text, a short line is the end of the key.
+            near = seen and gap <= KEY_GAP_MAX
+            if read.pure >= 40 or (seen and read.material) or (near and read.odd):
+                start, last, seen, empty, gap, tail, reached = a, b, True, 0, 0, None, i
+            elif (cut := KEY_CUT.match(text, a, b)) and (
+                # An equals sign right before the end of the string is padding too.
+                (near and cut["run"].endswith("=") and closes(text, a, cut))
+                or (not named(cut["run"]) and (near or (len(cut["run"]) >= (16 if seen else 40) and random_run(cut["run"]))))
+            ):
+                # The end of a JSON string, with the rest of the record after it.
+                hide(a, cut.end())
+                seen, gap, tail, reached = True, 0, None, i
+            else:
+                # Empty lines, headers and short lines of a key are no foreign lines.
+                gap += read.kind == "other"
+                if foreign:
+                    tail = None
+                elif read.kind == "body":
+                    tail = (a if tail is None else tail[0], b)
+        elif read.kind == "body":
+            written, learned, empty, last, reached = True, learned or read.learned, 0, b, i
+            seen = seen or read.material
+        elif not read.kind:
+            empty += i > 0
+            if empty == 2 and seen:
+                hide(start, last)
+                start = None
+    if stop >= 0 and clean and written and (seen or (len(lines) > 1 and not learned)):
+        return [whole]
+    if start is not None and seen:
+        hide(start, last)
+    if stop >= 0 and spans and tail is not None:
+        hide(*tail)
+    return spans
+
+
+def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
+    """Swap every private key and every header that is only mentioned for a sentinel [JANITOR-REDACTED:rs<nonce>k<i>]. Returns the text, for each sentinel
+    the header to put back (None: a key, it becomes the label), and the number of keys."""
+    marks = list(KEY_HEADER.finditer(text))
+    out: list[str] = []
+    kept: list[str | None] = []
+    copies: set[str] = set()
+    encoded = "-----BEGIN%20" in text
+    pos = hidden = 0
+
+    def sentinel(original: str | None) -> str:
+        kept.append(original)
+        return f"[JANITOR-REDACTED:rs{nonce}k{len(kept) - 1}]"
+
+    for i, head in enumerate(marks):
+        if head.group(1) is None:
+            continue
+        spans = key_region(text, head, marks[i + 1].start() if i + 1 < len(marks) else len(text))
+        mentioned = not spans or spans[0][0] != head.start()
+        for start, end in [head.span(), *spans] if mentioned else spans:
+            start = max(start, pos)
+            original = text[start:end] if start < head.end() and mentioned else None
+            if original is None:
+                hidden += 1
+                if encoded:
+                    copies.add(quote(text[start:end], safe="!~*'()"))
+            out += [text[pos:start], sentinel(original)]
+            pos = end
+    text = "".join(out) + text[pos:]
+    # WHY the copies: the core also hid a hidden key where the same text holds it URL-encoded.
+    first, *rest = text.split("-----BEGIN%20")
+    pieces = [first]
+    for part in rest:
+        footer = part.find("-----END%20")
+        end = part.find("-----", footer + 11) + 5
+        copied = footer >= 0 and end > 4 and "-----BEGIN%20" + part[:end] in copies
+        pieces.append(sentinel(None) + part[end:] if copied else "-----BEGIN%20" + part)
+    return "".join(pieces), kept, hidden
 
 
 # WHY a ceiling on the terms-file rounds (TRDD-LMW9LHXZ): a bracket label never enables a neighbour match, but the USER and HOST labels are
@@ -763,17 +1136,24 @@ def neutralize_controls(text: str) -> tuple[str, int]:
 def hide_rests(text: str, kinds: list[str], nonce: str) -> str:
     """Hide what is left of an unquoted value behind the parked marker of an assignment."""
     # WHY: since v0.4.x the core hides such a value itself, but only up to one of these characters, and CRED then no longer sees one value:
-    # password=<8 characters>&<the rest> showed the rest. The end is that of the CRED value class, so only a closing sign can stay that CRED hid.
+    # password=<8 characters>&<the rest> showed the rest. The end is that of the CRED value class.
     # A label inside the rest is not cut: it can hold a space, where the rest would end.
     rest = re.compile(rf"\[REDACTED-{nonce}-(\d+)\](?P<rest>[&|<>#()\[\]{{}}`\\](?:(?!\[(?:JANITOR-)?REDACTED)[^\s\"\x27,;])*)")
 
     def hide(m: re.Match[str]) -> str:
         # The backslashes at the end belong to the quote or the line break after them, as in cred_repl.
         inner = m["rest"].rstrip("\\")
-        # Brackets and signs alone close something around the value: (password=...) keeps its bracket.
-        if kinds[int(m[1])] != "assignment" or not re.search(r"[^\W_]", inner):
+        if kinds[int(m[1])] != "assignment" or not inner:
             return m[0]
-        return m[0][: m.start("rest") - m.start()] + m["rest"][len(inner) :]
+        mark = m[0][: m.start("rest") - m.start()]
+        tail = m["rest"][len(inner) :]
+        # The name before the marker, read backward. WHY 200: a longer name is none.
+        left = text[max(0, m.start() - 200) : m.start()].rstrip(" \t")
+        if not left.endswith(("=", ":")):
+            # A flag and a blank (--password <value>): signs alone close something around the command.
+            return mark + tail if re.search(r"[^\W_]", inner) else m[0]
+        start = max(0, m.start() - 200) + len(left[:-1].rstrip(NAME_CHARACTERS))
+        return mark + kept_after(text, start, left.endswith("="), mark + inner) + tail
 
     return rest.sub(hide, text)
 
@@ -781,6 +1161,8 @@ def hide_rests(text: str, kinds: list[str], nonce: str) -> str:
 def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_terms: bool = False) -> tuple[str, Counter[str]]:
     """Run Core, Python, email, home and terms in order, restoring original markers whose sentinels survive Core."""
     text, control_hits = neutralize_controls(text)
+    # WHY before the first shield op: the core hides everything after a header it sees.
+    text, kept_headers, key_hits = guard_keys(text, nonce)
     originals: list[str] = []
 
     def protect(m: re.Match[str]) -> str:
@@ -800,6 +1182,17 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
 
     parked = SHIELD_MARK.sub(park, shielded)
     restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}x(\d+)\]", lambda m: originals[int(m.group(1))], parked)
+    headers: dict[int, str] = {}
+
+    def park_key(m: re.Match[str]) -> str:
+        header = kept_headers[int(m.group(1))]
+        kinds.append("private-key")
+        if header is not None:
+            headers[len(kinds) - 1] = header
+        return f"[REDACTED-{nonce}-{len(kinds) - 1}]"
+
+    # WHY parked like a core marker: the rules below skip that form, so a header after a credential key (private_key: ...) is not taken for its value.
+    restored = re.sub(rf"\[JANITOR-REDACTED:rs{nonce}k(\d+)\]", park_key, restored)
     pre_done, counts = apply_rules(hide_rests(restored, kinds, nonce), rules.pre)
     # WHY the email pass is a shield op run here and no longer a Python regex rule (TRDD-L1I0FP5T step B): the email rule is shared with the live shield, so the address grammar lives in the core only. It runs exactly where the old EMAIL rule ran (after the cred and url rules, so a url password is already a label; before the home op and the identity terms), which keeps the --group ssh-login output as it was.
     # The labels and the markers already in the text are swapped for sentinels again, as for the first call, so a literal marker in a report is never relabelled. The op hides git clone addresses too (rule G off), so this tool hides nothing less than the Python rule did.
@@ -817,6 +1210,8 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
         if kind != "home-path":
             raise ShieldError("the shield home op returned an unknown hit kind")
         counts["path"] += n
+    # WHY here: every shield op is done, and an --extra term that is a part of a header is still hidden.
+    homed = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: headers.get(int(m.group(1)), m.group(0)), homed)
     term_done, term_counts = apply_rules_outside_markers(homed, rules.post, nonce, file_terms=file_terms)
     counts.update(term_counts)
     if rules.leftovers is not None:
@@ -826,6 +1221,8 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
     out = re.sub(rf"\[REDACTED-{nonce}-(\d+)\]", lambda m: LEGACY_KINDS.get(kinds[int(m.group(1))], TOKEN_LEGACY)[0], term_done)
     for kind, n in hits.items():
         counts[LEGACY_KINDS.get(kind, TOKEN_LEGACY)[1]] += n
+    if key_hits:
+        counts["key"] += key_hits
     if control_hits:
         counts["control"] += control_hits
     return out, counts
