@@ -550,6 +550,8 @@ QUOTE = chr(34)
         "| pwd | a1b2c3d4" + "*" * 160_000 + "x",
         "token=ab" + ";a" * 80_000,
         "curl " + "'a " * 50_000,
+        "curl " + BS + QUOTE + "a " * 50_000,
+        "curl " + (BS + QUOTE + "a") * 50_000,
         "%C3%A9" * 30_000,
     ],
 )
@@ -589,6 +591,17 @@ def test_label_refusal_is_linear_with_many_labels() -> None:
 )
 def test_review_values_hidden_with_the_text_around_them_kept(clean: Cleaner, text: str, expected: str) -> None:
     assert clean(text.replace("{{", "{").replace("}}", "}").replace("{}", FAKE)) == expected.replace("{{", "{").replace("}}", "}")
+
+
+@pytest.mark.parametrize("sign", [";", "|", "&&"])
+def test_a_quoted_password_with_a_command_sign_is_hidden_whole(clean: Cleaner, sign: str) -> None:
+    """Such a sign ends the command only outside quotes, also where the quotes are escaped in a JSON string."""
+    for text, expected in (
+        (f'curl -u "user:ab{sign}{FAKE}" x; ls', 'curl -u "user:[REDACTED]" x; ls'),
+        (f'docker login -p "ab{sign}{FAKE}" r && ls', 'docker login -p "[REDACTED]" r && ls'),
+    ):
+        assert clean(text) == expected
+        assert clean(json.dumps({"t": text})) == json.dumps({"t": expected})
 
 
 @pytest.mark.parametrize(

@@ -474,7 +474,7 @@ AUTHORIZATION = re.compile(
     re.IGNORECASE,
 )
 # The rest of a command line. It ends at a line end and at an escaped line break.
-LINE_REST = r"(?:\"[^\"\r\n\\]*+\"|\x27[^\x27\r\n\\]*+\x27|[^\r\n\\;|&]|&(?!&)|\\(?![nr]))*+"
+LINE_REST = r"(?:\\++\"[^\"\r\n]*+\"|\"[^\"\r\n\\]*+\"|\x27[^\x27\r\n\\]*+\x27|[^\r\n\\;|&]|&(?!&)|\\(?![nr]))*+"
 CURL_LINE = re.compile(rf"(?<![\w-])curl(?![\w-]){LINE_REST}")
 CURL_USER = re.compile(
     r"(?P<pre>(?<!\S)(?:-[A-Za-tv-z]*+u[ \t]*+|--user(?:[ \t]++|=))(?:\\*+[\"\x27])?[^\s:\"\x27`\\]*+:)" rf"(?P<val>{QUOTED_CHAR}++)"
