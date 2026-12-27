@@ -198,7 +198,7 @@ def holds_digit(text: str) -> bool:
 def harmless(text: str) -> bool:
     """A value behind a hidden credential that can stay: without a digit, or one short number or date alone."""
     # WHY no digit at all, and not only no mix of letters and digits: a password can hold any of the signs that part a URL (summer/2024), and then
-    # each piece of it is all letters or all digits. A piece of letters alone cannot be told from a word; the README names that limit.
+    # each piece of it is all letters or all digits. A piece without a digit cannot be told from words; the README names that limit.
     return not holds_digit(text) or bool(SHORT_NUMBER.fullmatch(text))
 
 
