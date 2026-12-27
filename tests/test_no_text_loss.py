@@ -315,10 +315,10 @@ def test_a_credential_in_the_place_of_a_parameter_name_is_hidden(clean: Clean) -
 
 def test_a_second_credential_with_signs_leaves_no_piece(clean: Clean) -> None:
     """Every sign that parts a URL can stand in a password, and each piece between them looks harmless alone."""
-    for second in ("Ab3d/Ef5g/Hi7j", "Ab3d&Ef5g=Hi7j", "abc%4Babc", "Ab3d#Ef5g?Hi7j"):
+    for second in ("Ab3d/Ef5g/Hi7j", "Ab3d&Ef5g=Hi7j", "abc%4B-abc", "Ab3d#Ef5g?Hi7j"):
         for text in (f"[password={VALUE}](https://h.example/a#{second}) x\n", f"[password={VALUE}](/a?q={second}) x\n", f"GET /a?token={VALUE}&q={second} x\n"):
             out = clean(text)
-            assert not any(piece in out for piece in ("Ab3d", "Ef5g", "4Bab")), out
+            assert not any(piece in out for piece in ("Ab3d", "Ef5g", "%4B-")), out
 
 
 def test_encoded_words_stay_behind_a_credential(clean: Clean) -> None:
