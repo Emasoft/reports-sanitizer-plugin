@@ -31,7 +31,8 @@ import tempfile
 import threading
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from functools import cached_property
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 from urllib.parse import quote, unquote
@@ -475,14 +476,22 @@ AUTHORIZATION = re.compile(
 )
 # The rest of a command line. It ends at a line end and at an escaped line break.
 # WHY only before a known command: any other sign can stand in a password, in a quoted argument or in prose.
-NEXT_COMMAND = r"(?:&&|\|{1,2}|;)[ \t]*+(?:sudo[ \t]++)?(?:chown|cp|date|diff|docker|grep|id|install|mkdir|nc|patch|podman|ps|scp|sort|ssh|tar|touch|unzip)(?![\w-])"
-LINE_REST = rf"(?:(?!{NEXT_COMMAND})[^\r\n\\]|\\(?![nr])|\\[nr](?=\\*+\"))*+"
+# WHY a blank, a closing quote or the end behind the name: ;id=5 and ;sort=asc are parts of an address or of a form.
+NEXT_COMMAND = (
+    r"(?:&&|\|{1,2}|;)(?=[ \t]*+(?:sudo[ \t]++)?"
+    r"(?:chown|cp|date|diff|docker|grep|id|install|mkdir|nc|patch|podman|ps|scp|sort|ssh|tar|touch|unzip)(?:[ \t]|\Z|\\*+[\"\x27`]))"
+)
+LINE_REST = r"(?:[^\r\n\\]++|\\(?![nr])|\\[nr](?=\\*+\"))*+"
 CURL_LINE = re.compile(rf"(?<![\w-])curl(?![\w-]){LINE_REST}")
 CURL_USER = re.compile(
     r"(?P<pre>(?<!\S)(?:-[A-Za-tv-z]*+u[ \t]*+|--user(?:[ \t]++|=))(?:\\*+[\"\x27])?[^\s:\"\x27`\\]*+:)" rf"(?P<val>{QUOTED_CHAR}++)"
 )
 DOCKER_LINE = re.compile(rf"(?<![\w-])docker[ \t]++login(?![\w-]){LINE_REST}")
 DOCKER_PASSWORD = re.compile(r"(?P<pre>(?<!\S)(?:-p|--password)(?:[ \t]++|=)(?:\\*+[\"\x27])?)" rf"(?P<val>{QUOTED_CHAR}++)")
+
+
+CURL_PIECE = re.compile(rf"(?P<command>(?<![\w-])curl(?![\w-]))|(?P<quote>\\*+[\"\x27])|{NEXT_COMMAND}")
+DOCKER_PIECE = re.compile(rf"(?P<command>(?<![\w-])docker[ \t]++login(?![\w-]))|(?P<quote>\\*+[\"\x27])|{NEXT_COMMAND}")
 
 
 # A path or a call (a name and an opening bracket), and a constant name: code, not a value.
@@ -540,21 +549,50 @@ def form_repl(m: re.Match[str]) -> str:
     return m.group("pre") + "[REDACTED]" + kept + val[len(value) :]
 
 
+def hide_in_command(line: str, piece: re.Pattern[str], option: re.Pattern[str]) -> str:
+    """Hide the value of this option from each start of the command to the next command outside a quoted argument."""
+    pieces = list(piece.finditer(line))
+    # WHY the last place of each quote: one that never closes (it's) opens nothing. A quote with a backslash is another quote.
+    last = {p["quote"]: p.start() for p in pieces}
+    out: list[str] = []
+    done = 0
+    start, quote = -1, ""
+    for p in pieces:
+        if p["command"]:
+            start = p.start() if start < 0 else start
+        elif start < 0:
+            continue
+        elif p["quote"]:
+            if not quote and last[p["quote"]] > p.start():
+                quote = p["quote"]
+            elif quote == p["quote"]:
+                quote = ""
+        elif not quote:
+            out += [line[done:start], option.sub(form_repl, line[start : p.start()])]
+            done, start = p.start(), -1
+    if start >= 0:
+        out += [line[done:start], option.sub(form_repl, line[start:])]
+        done = len(line)
+    return "".join(out) + line[done:]
+
+
 def curl_repl(m: re.Match[str]) -> str:
-    return CURL_USER.sub(form_repl, m.group(0))
+    return hide_in_command(m.group(0), CURL_PIECE, CURL_USER)
 
 
 def docker_repl(m: re.Match[str]) -> str:
-    return DOCKER_PASSWORD.sub(form_repl, m.group(0))
+    return hide_in_command(m.group(0), DOCKER_PIECE, DOCKER_PASSWORD)
 
 
 # An unquoted value that goes on after a comma or a semicolon: no space follows, and what follows is not name= or name:.
 NEXT_NAME = r"[A-Za-z_][\w.-]*+[=:]"
 # Code goes on behind the sign: a keyword, a call or a closing brace.
 # WHY no digits inside a called name, and nothing but a sign behind the brace: a password can hold any of these signs.
+# WHY the sign behind the closing quote of an argument: in "password=Ab1;Xyz(","b" the quotes belong to the text around the password.
 CODE_NEXT = (
     r"(?:const|let|var|return|function|import|export|break|continue|throw)(?=[\s;}]|\Z)"
-    r"|[A-Za-z_$]++\d?(?:\.[A-Za-z_$]++\d?)*+\((?:[A-Za-z_$]++\d?(?:[.,][A-Za-z_$]++\d?)*+)?\)|\}(?=[\s;,)}]|\Z)"
+    r"|[A-Za-z_$]++\d?(?:\.[A-Za-z_$]++\d?)*+\((?:(?:[A-Za-z_$]++\d?(?:[.,][A-Za-z_$]++\d?)*+)?\)|\(\)=>|\\*+[\"\x27`][^\"\x27`\r\n\\]*+\\*+[\"\x27`][,)+])"
+    r"|\}(?=[\s;,)}]|\Z)"
 )
 JOINED_CHAR = rf"(?:[^\s\"\x27,;&?\\]|[&?](?!{NEXT_NAME})|\\\\|\\(?![nrt\"\x27\\]))"
 # WHY the chain may be empty (*+): every match then takes the whole value, so a long run of names with no comma is read once.
@@ -641,7 +679,7 @@ def url_token_repl(m: re.Match[str]) -> str:
 
 # The home folder of an account in a percent-encoded path.
 PERCENT_HOME = re.compile(
-    r"(?P<pre>%2[Ff](?P<root>Users|home)%2[Ff])(?P<name>(?!\$)(?:[\w.~@$+-]|%20|%27(?=[A-Za-z])|%[89A-Fa-f][0-9A-Fa-f])++)"
+    r"(?P<pre>%2[Ff](?P<root>Users|home)%2[Ff])(?P<name>(?!\$)(?:[\w.~@$+-]|%(?:20|2[BDEbde]|40|5[Ff]|7[Ee])|%27(?=[A-Za-z])|%[89A-Fa-f][0-9A-Fa-f])++)"
 )
 
 
@@ -662,15 +700,19 @@ FILE_ENDINGS = {
     "css", "gif", "gz", "html", "ico", "jar", "jpeg", "jpg", "js", "json", "lock", "mjs", "pdf", "png", "svg", "tar", "tgz", "toml", "ts", "txt",
     "webp", "whl", "yaml", "yml",
 }
+# What stands before such an ending in the name of a built file, and no top-level domain: icon%40dark.min.js, app%40latest.js.map.
+BUILD_WORDS = {"bundle", "cjs", "development", "esm", "map", "min", "production", "umd"}
+BUILD_HASH = re.compile(r"(?=[a-f]*\d)[0-9a-f]{6,}")
 
 
 def percent_mail_repl(m: re.Match[str]) -> str:
     local, domain = m.group("local").lower(), m.group("domain").lower()
-    stem = domain
-    while stem.rpartition(".")[2] in FILE_ENDINGS:
-        stem = stem.rpartition(".")[0]
+    parts = domain.split(".")
+    is_file = False
+    while len(parts) > 1 and (parts[-1] in FILE_ENDINGS or parts[-1] in BUILD_WORDS or (is_file and BUILD_HASH.fullmatch(parts[-1]))):
+        is_file = parts.pop() in FILE_ENDINGS or is_file
     # icon%40dark.png and v%40latest.json are names of files, but name%40host.example.png holds an address.
-    if stem != domain and "." not in stem:
+    if is_file and len(parts) == 1:
         return m.group(0)
     if domain in ("users.noreply.github.com", "example.com", "example.org") or (local, domain) == ("noreply", "anthropic.com"):
         return m.group(0)
@@ -731,31 +773,134 @@ def may_match(rx: re.Pattern[str], lower: str, seen: dict[str, bool]) -> bool:
     return True
 
 
-# The rules whose match starts at one of the words of WORD: they are tried only where such a word stands.
-AT_NAMES = {JOINED, ASSIGNED}
+# WHY places: a pattern that is tried at every character of a long text costs more than all other steps, and few texts hold many of these words. Each
+# function below lists, from left to right, every place where a match of its rules can begin. One place too many costs one try; a missing one shows a value.
 NAME_STARTS = ("pass", "pwd", "secret", "token", "api", "access", "private", "client", "auth", "cookie", "session")
+ASCII_ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+# The other letters that re.IGNORECASE takes for i, s and k. The lower case of the first one is two characters, so the places would not fit.
+FOLDED_LETTERS = "\u0130\u0131\u017f\u212a"
+PART_START = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]")
+BEHIND_ESCAPE = re.compile(r"(?<=%[0-9A-Fa-f]{2})")
 
 
-def sub_at_names(rx: re.Pattern[str], repl: Callable[[re.Match[str]], str], text: str) -> str:
-    """rx.sub(repl, text), found by looking for the first word of the name: a pattern tried at every place of a long line costs as much as CRED."""
-    lower = text.lower()
-    if len(lower) != len(text):
-        # A letter whose lower case is two characters: the places would not fit.
+class Searched:
+    """A text with the words that the rules look for in it, each found once."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    @cached_property
+    def lower(self) -> str:
+        return self.text.lower()
+
+    @cached_property
+    def names(self) -> list[int]:
+        """Where a word of CRED or WORD can begin."""
+        return self.find(*NAME_STARTS)
+
+    def find(self, *words: str) -> list[int]:
+        places: list[int] = []
+        for word in words:
+            at = self.lower.find(word)
+            while at >= 0:
+                places.append(at)
+                at = self.lower.find(word, at + 1)
+        return sorted(places)
+
+
+Places = Callable[[Searched], Iterable[int]]
+
+
+def at_words(*words: str) -> Places:
+    """The rules that begin with one of these words."""
+    return lambda searched: searched.find(*words)
+
+
+def at_quoted_names(searched: Searched) -> Iterator[int]:
+    """CRED reads the parts of a name before the word (DB_ of DB_PASSWORD) and a quote before them too."""
+    text, done = searched.text, 0
+    for word in searched.names:
+        if word and text[word - 1] in ASCII_ALNUM:
+            continue
+        start = done + len(text[done:word].rstrip(ASCII_ALNUM + "_-"))
+        if start and text[start - 1] in "\"\x27":
+            if start > 1 and text[start - 2] == "\\":
+                yield start - 2
+            yield start - 1
+        yield from (part.start() for part in PART_START.finditer(text, start, word + 1))
+        done = word + 1
+
+
+def at_cookies(searched: Searched) -> Iterator[int]:
+    for word in searched.find("cookie"):
+        if word >= 4 and searched.lower.startswith("set-", word - 4):
+            yield word - 4
+        yield word
+
+
+def at_cells(searched: Searched) -> Iterator[int]:
+    """The last | before each name."""
+    done = 0
+    for word in searched.names:
+        bar = searched.text.rfind("|", done, word)
+        if bar >= 0:
+            yield bar
+        done = word
+
+
+def at_lines(searched: Searched) -> Iterator[int]:
+    """The start of each line that holds a name."""
+    done = 0
+    for word in searched.names:
+        line = searched.text.rfind("\n", done, word) + 1
+        if line or not done:
+            yield line
+        done = word
+
+
+def at_encoded_mail(searched: Searched) -> Iterator[int]:
+    """The start of the run before each %40, and every place behind another escape in it."""
+    text, done = searched.text, 0
+    for sign in searched.find("%40"):
+        start = done + len(text[done:sign].rstrip(ASCII_ALNUM + "._+%-"))
+        yield start
+        yield from (escape.start() for escape in BEHIND_ESCAPE.finditer(text, start + 1, sign))
+        done = sign + 3
+
+
+PLACES: dict[re.Pattern[str], Places] = {
+    BEARER: at_words("bearer"),
+    SSH: at_words("ssh-", "ecdsa-", "sk-ssh-", "sk-ecdsa-"),
+    CRED: at_quoted_names,
+    CRED_ESCAPED: at_quoted_names,
+    JOINED: lambda searched: searched.names,
+    ASSIGNED: lambda searched: searched.names,
+    COOKIE_HEADER: at_cookies,
+    TABLE_ROW: at_cells,
+    YAML_BLOCK: at_lines,
+    AUTHORIZATION: at_words("authorization"),
+    CURL_LINE: at_words("curl"),
+    DOCKER_LINE: at_words("docker"),
+    PERCENT_HOME: at_words("%2f"),
+    PERCENT_MAIL: at_encoded_mail,
+}
+
+
+def sub_at(rx: re.Pattern[str], repl: Callable[[re.Match[str]], str], searched: Searched, places: Places) -> str:
+    """rx.sub(repl, text), tried only at these places. Returns the same text object when nothing matches."""
+    text = searched.text
+    if not text.isascii() and any(letter in text for letter in FOLDED_LETTERS):
         return rx.sub(repl, text)
-    starts: list[int] = []
-    for word in NAME_STARTS:
-        at = lower.find(word)
-        while at >= 0:
-            starts.append(at)
-            at = lower.find(word, at + 1)
     parts: list[str] = []
     done = 0
-    for at in sorted(starts):
+    for at in places(searched):
         m = rx.match(text, at) if at >= done else None
         if m:
             parts += [text[done:at], repl(m)]
             done = m.end()
     return "".join(parts) + text[done:] if parts else text
+
+
 # **value** after a name. The shield core takes the marks as part of the value, so this runs before it; a token is left to the core and its label.
 # The value holds no ** itself, so it ends at the next one and a long run of names is read once.
 BOLD_VALUE = re.compile(rf"(?P<pre>{KEY}{SIGN}\*\*)(?P<val>(?:(?!\*\*){VALUE_CHAR}){{8,}}+)(?=\*\*[.,;:|)\]}}]*+(?:\s|\Z))", re.IGNORECASE)
@@ -775,7 +920,7 @@ def hide_bold_values(text: str) -> tuple[str, int]:
         hits += out != m.group(0)
         return out
 
-    return BOLD_VALUE.sub(hide, text), hits
+    return sub_at(BOLD_VALUE, hide, Searched(text), lambda searched: searched.names), hits
 
 
 # After CRED, so they see only what it left.
@@ -1091,6 +1236,11 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
     homes = sorted({h for h in (home, os.path.realpath(home)) if h.count("/") >= 2})
     # UUIDs run first; then user and host identity rules run before extra terms.
     post: list[Rule] = [("uuid", UUID, "[REDACTED UUID]")] if "uuid" in groups else []
+    # WHY before the names: they are hidden beside _ too, and john_x would become USER_x. No name with the same word boundaries can start or end inside
+    # such a term, so none is cut in two. With file_terms all terms are looked for at the same time.
+    joined = [] if file_terms else [t for t in terms[2] if "_" in t and re.fullmatch(r"\w+", t)]
+    if joined:
+        post.append(("extra", re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, joined))})(?!\w)", re.IGNORECASE), "[REDACTED]"))
     # file_terms (a non-empty --extra-file): every term list, including --extra, SANITIZE_REPORTS_EXTRA and the identities, uses edge-aware boundaries.
     # WHY word=ALNUM for the names of the account and the host: they are hidden next to _ too (name_backup); an extra term keeps the word boundary.
     for kind, rx, label in (
@@ -1105,8 +1255,9 @@ def build_rules(terms: tuple[list[str], list[str], list[str]], groups: tuple[str
 
 def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
     counts: Counter[str] = Counter()
+    searched = Searched(text)
     # Made once for all gates: a rule only writes labels, which add no name and no sign a later rule looks for.
-    lower = text.lower()
+    lower = searched.lower
     seen: dict[str, bool] = {}
     for kind, rx, repl in rules:
         if not may_match(rx, lower, seen):
@@ -1126,7 +1277,13 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
                 end = m.end()
             text = rx.sub(wrapped, text[:end]) + text[end:]
             continue
-        text = sub_at_names(rx, wrapped, text) if rx in AT_NAMES else rx.sub(wrapped, text)
+        places = PLACES.get(rx)
+        if places is None:
+            text = rx.sub(wrapped, text)
+            continue
+        if searched.text is not text:
+            searched = Searched(text)
+        text = sub_at(rx, wrapped, searched, places)
     return text, counts
 
 
@@ -2089,7 +2246,10 @@ class PrivateArgumentParser(argparse.ArgumentParser):
         super().error(message)
 
 
-def main(argv: list[str] | None = None) -> int:
+READ_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+
+
+def argument_parser() -> PrivateArgumentParser:
     ap = PrivateArgumentParser(prog="sanitize-reports", description="Redact paths, secrets, emails and identity terms in text files, in place.")
     mode_group = ap.add_mutually_exclusive_group()
     mode_group.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
@@ -2137,10 +2297,11 @@ def main(argv: list[str] | None = None) -> int:
         "with no card word before it, or a non-standard grouping, stays visible (KNOWN-MISSES.md of Emasoft/secrets-shield-core lists the misses); --group pii is retired and exits 2",
     )
     ap.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: <git toplevel of cwd>/reports)")
-    args = ap.parse_private(argv)
-    mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
-    groups = tuple(g for g in GROUPS if g in args.group)
+    return ap
 
+
+def check_terms(ap: PrivateArgumentParser, args: argparse.Namespace) -> None:
+    """Strip the terms of the command line in place; one that the tool would not redact ends the run."""
     # WHY an explicit --user/--host/--extra value (or a non-empty SANITIZE_REPORTS_EXTRA entry) the tool would not redact is a usage
     # error and not silently dropped: identity_terms filters what term_problem rejects, so such a value would vanish and the run would
     # exit 0 as if it had redacted it (fail fast). The message names the flag and the reason, never the value: it may be a real name.
@@ -2156,6 +2317,75 @@ def main(argv: list[str] | None = None) -> int:
         problem = term_problem(entry.strip()) if entry.strip() else None
         if problem:
             ap.error(f"SANITIZE_REPORTS_EXTRA: {problem}")
+
+
+def read_terms_file(ap: PrivateArgumentParser, where: str, extra_file: Path, *, stdin: bool) -> tuple[os.stat_result, list[str]]:
+    """The identity of a terms file on disk and its terms. Every problem ends the run."""
+    # Check the descriptor before reading; opening a FIFO must not block first.
+    # Fixed diagnostics keep the private filename and terms out of CLI output.
+    try:
+        fd = os.open(extra_file, READ_FLAGS)
+        try:
+            extra_file_stat = os.fstat(fd)
+            if stat.S_ISDIR(extra_file_stat.st_mode):
+                ap.error(f"{where}: cannot read the terms file")
+            if not stat.S_ISREG(extra_file_stat.st_mode):
+                ap.error(f"{where}: expected a regular file")
+            if stdin:
+                try:
+                    stdin_stat = os.fstat(sys.stdin.fileno())
+                except (OSError, ValueError):
+                    ap.error(f"{where}: cannot verify report input separation")
+                if stat.S_ISREG(stdin_stat.st_mode) and os.path.samestat(extra_file_stat, stdin_stat):
+                    ap.error(f"{where}: terms file overlaps report inputs")
+            with os.fdopen(fd, encoding="utf-8-sig", closefd=False) as terms_stream:
+                extra_text = terms_stream.read()
+        finally:
+            os.close(fd)
+    except OSError:
+        ap.error(f"{where}: cannot read the terms file")
+    except UnicodeError:
+        ap.error(f"{where}: expected UTF-8 text")
+    terms: list[str] = []
+    for line_number, raw in enumerate(extra_text.split("\n"), start=1):
+        if neutralize_controls(raw)[1]:
+            ap.error(f"{where} line {line_number}: control characters are not allowed")
+        v = raw.strip()
+        if not v:
+            continue
+        problem = term_problem(v)
+        if problem:
+            ap.error(f"{where} line {line_number}: {problem}")
+        terms.append(v)
+    # WHY an error (fail fast, as for a term the tool would drop): a file with no term, such as one that was never filled in, would hide nothing and exit 0.
+    if not terms:
+        ap.error(f"{where}: the terms file holds no term")
+    return extra_file_stat, terms
+
+
+def find_targets(ap: PrivateArgumentParser, args: argparse.Namespace) -> list[Path]:
+    """The files and folders to read: none with --stdin, the given paths, or the reports folder of this repository."""
+    if args.stdin:
+        return []
+    if args.paths:
+        return [Path(p) for p in args.paths]
+    try:
+        top = git_toplevel(os.getcwd())
+    except subprocess.TimeoutExpired:
+        # WHY ap.error and not a traceback: the CLI reports every failure as one fixed line with a set exit status.
+        ap.error(f"git rev-parse --show-toplevel did not answer within {GIT_TIMEOUT_S} s")
+    if top is None:
+        ap.error("no PATH given and the current directory is not inside a git repository")
+    return [Path(top) / "reports"]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argument_parser()
+    args = ap.parse_private(argv)
+    mode = "scan" if args.scan else "dry-run" if args.dry_run else "write"
+    groups = tuple(g for g in GROUPS if g in args.group)
+
+    check_terms(ap, args)
 
     # Reject incompatible modes before opening a private terms file.
     if args.stdin and args.paths:
@@ -2174,7 +2404,6 @@ def main(argv: list[str] | None = None) -> int:
             print("<stdout>: error: standard output is closed", file=sys.stderr)
             return 1
 
-    read_flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     file_terms = False
     extra_file_stats: list[os.stat_result] = []
     # WHY a loop (one check set per file): with a single value the last --extra-file silently replaced the earlier ones, so their terms stayed visible and
@@ -2182,63 +2411,12 @@ def main(argv: list[str] | None = None) -> int:
     for file_number, extra_file in enumerate(args.extra_file, start=1):
         # The position on the command line tells several files apart; the path is private and is never printed.
         where = "--extra-file" if len(args.extra_file) == 1 else f"--extra-file number {file_number}"
-        # Check the descriptor before reading; opening a FIFO must not block first.
-        # Fixed diagnostics keep the private filename and terms out of CLI output.
-        try:
-            fd = os.open(extra_file, read_flags)
-            try:
-                extra_file_stat = os.fstat(fd)
-                if stat.S_ISDIR(extra_file_stat.st_mode):
-                    ap.error(f"{where}: cannot read the terms file")
-                if not stat.S_ISREG(extra_file_stat.st_mode):
-                    ap.error(f"{where}: expected a regular file")
-                if args.stdin:
-                    try:
-                        stdin_stat = os.fstat(sys.stdin.fileno())
-                    except (OSError, ValueError):
-                        ap.error(f"{where}: cannot verify report input separation")
-                    if stat.S_ISREG(stdin_stat.st_mode) and os.path.samestat(extra_file_stat, stdin_stat):
-                        ap.error(f"{where}: terms file overlaps report inputs")
-                with os.fdopen(fd, encoding="utf-8-sig", closefd=False) as terms_stream:
-                    extra_text = terms_stream.read()
-            finally:
-                os.close(fd)
-        except OSError:
-            ap.error(f"{where}: cannot read the terms file")
-        except UnicodeError:
-            ap.error(f"{where}: expected UTF-8 text")
+        extra_file_stat, file_lines = read_terms_file(ap, where, extra_file, stdin=args.stdin)
         extra_file_stats.append(extra_file_stat)
-        has_term = False
-        for line_number, raw in enumerate(extra_text.split("\n"), start=1):
-            if neutralize_controls(raw)[1]:
-                ap.error(f"{where} line {line_number}: control characters are not allowed")
-            v = raw.strip()
-            if not v:
-                continue
-            problem = term_problem(v)
-            if problem:
-                ap.error(f"{where} line {line_number}: {problem}")
-            args.extra.append(v)
-            has_term = True
-        # WHY an error (fail fast, as for a term the tool would drop): a file with no term, such as one that was never filled in, would hide nothing and exit 0.
-        if not has_term:
-            ap.error(f"{where}: the terms file holds no term")
+        args.extra += file_lines
         file_terms = True
 
-    targets: list[Path]
-    if args.stdin:
-        targets = []
-    elif args.paths:
-        targets = [Path(p) for p in args.paths]
-    else:
-        try:
-            top = git_toplevel(os.getcwd())
-        except subprocess.TimeoutExpired:
-            # WHY ap.error and not a traceback: the CLI reports every failure as one fixed line with a set exit status.
-            ap.error(f"git rev-parse --show-toplevel did not answer within {GIT_TIMEOUT_S} s")
-        if top is None:
-            ap.error("no PATH given and the current directory is not inside a git repository")
-        targets = [Path(top) / "reports"]
+    targets = find_targets(ap, args)
     # WHY a position and not the text once extra terms were given: a mistyped command can put a private term in the place of a PATH.
     has_terms = bool(args.extra) or any(entry.strip() for entry in os.environ.get("SANITIZE_REPORTS_EXTRA", "").split(","))
 
@@ -2321,7 +2499,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 # Check the descriptor we read, not only the path seen by preflight.
                 # This does not pin the destination of the later write_atomic call, which compares the path with opened_stat again.
-                fd = os.open(f, read_flags | getattr(os, "O_NOFOLLOW", 0))
+                fd = os.open(f, READ_FLAGS | getattr(os, "O_NOFOLLOW", 0))
                 try:
                     # WHY before the read: text added while the file is read then shows as a difference too.
                     opened_stat = os.fstat(fd)

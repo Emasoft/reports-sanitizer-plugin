@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import random
 import secrets
 import shutil
 import subprocess
@@ -744,3 +745,104 @@ def test_review_two_a_short_rest_of_a_term_hides_no_name_of_a_program() -> None:
         assert sr.sanitize_text("USER_10 $USER_1", rules, shield, "abcdefabcdef")[0] == "USER_10 $USER_1"
     finally:
         shield.close()
+
+
+# One or more texts that each rule with a place list matches. {} is the made-up value.
+PLACED = {
+    "BEARER": ["Bearer {}", "BEARER\t{}"],
+    "SSH": ["ssh-dss AAAA{}", "sk-ssh-ed25519@openssh.com AAAA{}", "ecdsa-sha2-nistp256 AAAA{}"],
+    "CRED": ["password={}", "MY_DB-Token : {}", "'api-key': '{}'", '"x_private_key": "{}"', BS + '"cookie' + BS + '": ' + BS + '"{}' + BS + '"', "a-b_c-session_key=abc{}"],
+    "CRED_ESCAPED": ["password=" + BS + '"{}' + BS * 2 + "u00e4" + BS + '"', BS + '"my_token' + BS + '": ' + BS + '"{}' + BS * 2 + "nab" + BS + '"'],
+    "JOINED": ["pass=ab,{}", "my_secret: {};{}"],
+    "ASSIGNED": ["passphrase=>{}", "**Passwords:** {}", "pwd2 := `{}`"],
+    "COOKIE_HEADER": ["Cookie: a=1; b={}", "Set-Cookie: s={}; Path=/", '"set-cookie": "a={}"'],
+    "TABLE_ROW": ["| password | {} |", "| `DB_PASS` | `{}` |", "|a|token|{}|"],
+    "YAML_BLOCK": ["  password: |" + chr(10) + "    {}", "- my_token: >-" + chr(10) + "   {}"],
+    "AUTHORIZATION": ["Authorization: token {}", "authorization=Basic {}"],
+    "CURL_LINE": ["curl -u a:{} h", "x | curl -d 'a b' h"],
+    "DOCKER_LINE": ["docker login -p {} r", "docker  login"],
+    "PERCENT_HOME": ["%2FUsers%2Fdana", "%2fhome%2fdana%20x"],
+    "PERCENT_MAIL": ["dana%40corp.io", "mail%3Ddana.b%2Bc%40corp.io", "%C3%A4b%40corp.io"],
+    "BOLD_VALUE": ["password: **{}**", "my_token=**{}**."],
+}
+
+
+def test_the_place_lists_miss_no_match() -> None:
+    """The rules are tried only where one of their words stands. Against the plain sub() of each rule on 4,000 made-up texts."""
+    rules = {name: (getattr(sr, name), sr.PLACES.get(getattr(sr, name), lambda searched: searched.names)) for name in PLACED}
+    assert {rx for rx, _ in rules.values()} == {*sr.PLACES, sr.BOLD_VALUE}
+    # Pieces that put a match in the middle of a name, a quote, an escape, an encoded text or beside a letter that ignore-case matching folds.
+    glue = ["", "", " ", chr(10), chr(10) + "  ", "_", "-", "x", "9", '"', "'", BS, BS + '"', BS * 2 + '"', "|", "| ", "**", "%", "%2F", "%40", ":", "=", ",", ";", "&", "set-", "sk-", "DB_", "\u00e9", "\u017f", "\u0130", "\ue000"]
+    shapes = [[shape.replace("{}", FAKE) for shape in texts] for texts in PLACED.values()]
+    rng = random.Random(22)
+    hits = dict.fromkeys(rules, 0)
+    for _ in range(4000):
+        ends = [rng.choice((chr(10), "", rng.choice(glue) + rng.choice(glue))) for _ in range(rng.randint(2, 5))]
+        text = "".join(end + rng.choice(rng.choice(shapes)) for end in ends) + rng.choice(glue)
+        searched = sr.Searched(text)
+        for name, (rx, places) in rules.items():
+            plain = rx.sub(lambda m: f"<{m.span()}{m.groups()}>", text)
+            assert sr.sub_at(rx, lambda m: f"<{m.span()}{m.groups()}>", searched, places) == plain, (name, text)
+            hits[name] += plain != text
+    # Without this line a rule that never matches here would pass unseen.
+    assert min(hits.values()) >= 100, hits
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A sign inside a quoted argument starts no command, and ;id= is no command either.
+        ('curl -H "Cookie: a=1; id=abc" -u admin:{} h', 'curl -H "Cookie: a=1; id=abc" -u admin:[REDACTED] h'),
+        ("curl -d 'cmd=ls | grep foo' -u admin:{} h", "curl -d 'cmd=ls | grep foo' -u admin:[REDACTED] h"),
+        ('curl -d "a=1&&id=5" -u admin:{} h', 'curl -d "a=1&&id=5" -u admin:[REDACTED] h'),
+        ("curl -d a=1&&id=5 -u admin:{} h", "curl -d a=1&&id=5 -u admin:[REDACTED] h"),
+        ('curl -A "m; ssh" --user me:{}', 'curl -A "m; ssh" --user me:[REDACTED]'),
+        ('curl -u "admin:{};date" h; date', 'curl -u "admin:[REDACTED]" h; date'),
+        ('docker login -u me -p "{}|sort" r.io | sort', 'docker login -u me -p "[REDACTED]" r.io | sort'),
+        # The next command keeps its own text, also behind a quote that never closes, and the command after it is read again.
+        ("curl it's x | grep -u a:abc12345", "curl it's x | grep -u a:abc12345"),
+        ("docker login r && mkdir -p build/v12345678; docker login -p {}", "docker login r && mkdir -p build/v12345678; docker login -p [REDACTED]"),
+        ("`curl -u me:{}; date`", "`curl -u me:[REDACTED]; date`"),
+    ],
+)
+def test_review_three_a_command_ends_only_outside_quotes(clean: Cleaner, text: str, expected: str) -> None:
+    line = text.replace("{}", FAKE)
+    assert clean(line) == expected
+    assert json.loads(clean(json.dumps({"t": line}))) == {"t": expected}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('password={};console.log("x")', 'password=[REDACTED];console.log("x")'),
+        ("password={};print('done')", "password=[REDACTED];print('done')"),
+        ("token={};later(()=>next(),x)", "token=[REDACTED];later(()=>next(),x)"),
+        # The quotes stand around the password here, and a value with digits in the brackets is no code.
+        ('x="password=Abc12;Xyz(","b"', 'x="password=[REDACTED]","b"'),
+        ("password=Zq7L;new({})", "password=[REDACTED]"),
+        ("icon%40dark.min.js", "icon%40dark.min.js"),
+        ("logo%40large.9f8e7d.png", "logo%40large.9f8e7d.png"),
+        ("app%40latest.js.map", "app%40latest.js.map"),
+        ("dana%40host.corp.min.js", "[REDACTED EMAIL]"),
+        ("dana%40corp.min", "[REDACTED EMAIL]"),
+        ("%2FUsers%2Fdana%2Erossi%2Fx", "%2FUsers%2FUSER%2Fx"),
+        ("%2Fhome%2Fdana%40corp%2Fx", "%2Fhome%2FUSER%2Fx"),
+        ("%2Fhome%2F%24USER%2Fx", "%2Fhome%2F%24USER%2Fx"),
+    ],
+)
+def test_review_three_code_file_names_and_encoded_names(clean: Cleaner, text: str, expected: str) -> None:
+    assert clean(text.replace("{}", FAKE)) == expected
+
+
+def test_review_three_an_extra_term_with_the_account_name_is_hidden_whole(clean: Cleaner) -> None:
+    text = "synthuser_x.log synthuser_xy my_synthuser synthuser"
+    for file_terms in (False, True):
+        assert clean(text, extra=["synthuser_x", "my_synthuser"], file_terms=file_terms) == "[REDACTED].log USER_xy [REDACTED] USER"
+
+
+@pytest.mark.parametrize("text", ["curl 'a | sort b " * 9_000, "curl " + "".join(BS * n + '"a ' for n in range(500, 0, -1)), "x%40b" + ".js" * 50_000])
+def test_review_three_long_lines_are_read_once(text: str) -> None:
+    rules = sr.build_rules((["synthuser"], ["synthhost"], []), ()).pre
+    start = time.process_time()
+    sr.apply_rules(text, rules)
+    assert time.process_time() - start < 5.0
