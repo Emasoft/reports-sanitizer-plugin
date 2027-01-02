@@ -1,10 +1,10 @@
 ---
 trdd-id: 7U61LEO0
 title: Align plugin documentation and package metadata
-column: human_review
-status: tasked
+column: complete
+status: archived
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-25T01:12:50+0100
+updated: 2027-01-02T12:45:42+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: docs
@@ -26,6 +26,7 @@ Plugin #6. Preserve reports-sanitizer install slug and report-sanitizer Python n
 
 - 2026-12-01T04:22:19+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-25T01:12:50+0100 — column → human_review by main-agent@report-sanitizer. Finished in PR 7; waits for the owner to approve the merge.
+- 2027-01-02T12:45:42+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
 
 ## Implementation evidence
 

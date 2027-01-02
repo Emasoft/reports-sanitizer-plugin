@@ -1,10 +1,10 @@
 ---
 trdd-id: RBN29LYO
 title: Import a reviewed Core tag with coverage fixes
-column: blocked
-status: tasked
+column: complete
+status: archived
 created: 2026-12-01T04:22:19+0100
-updated: 2027-01-02T12:02:12+0100
+updated: 2027-01-02T12:47:26+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -16,10 +16,10 @@ approved: true
 approval-judge: main-agent@report-sanitizer
 approval-datetime: 2026-12-01T04:22:19+0100
 unblock-when: [decision:reviewed-core-tag]
-blocked-by: [gh:Emasoft/secrets-shield-core#22]
+blocked-by: []
 blocker-probe: gh issue view 22 --repo Emasoft/secrets-shield-core --json state --jq .state
 blocker-holds-if: not-match:^CLOSED$
-pre-block-column: backburner
+pre-block-column: 
 ---
 
 # Import a reviewed Core tag with coverage fixes
@@ -38,3 +38,9 @@ Validator check (2026-12-01T06:53:43+0100): error-level validation still reports
 - 2026-12-11T17:23:01+0100 — OWNER ORDER (verbatim): "use the most up to date secrets-shield-core and publish". Target is core tag v0.2.1. Vendored and staged, not committed: UBS refuses 20 critical findings in vendor/secrets-shield-core/core/tests/patterns.test.ts; waiting for the owner.
 - 2026-12-11T21:48:38+0100 — OWNER (verbatim): "go on", answering: commit the vendored core with UBS in advisory mode for that one commit, push the branch, merge PR #7 once its checks pass, run publish.py on main.
 - 2027-01-02T12:29:00+0100 — note by main-agent@report-sanitizer: pin moved to v0.4.3 (issue #24), then to v0.4.4 (issue #26). Whole output lines compared with v0.4.3 and v0.4.2: 22,001 made-up lines, none differs. 1,595 tests of the core pass.
+- 2027-01-02T12:47:26+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything. Cleared blocked-by (--clear-blocker override).
+
+## Acceptance checklist
+
+- [x] The pin stands at v0.4.4 and sync_core.py --check finds no difference
+- [x] 22,001 made-up lines come out the same as with v0.4.2

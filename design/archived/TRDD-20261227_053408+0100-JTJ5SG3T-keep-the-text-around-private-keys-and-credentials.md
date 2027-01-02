@@ -1,15 +1,17 @@
 ---
 trdd-id: JTJ5SG3T
 title: Keep the text around private keys and credentials
-column: proposal
-status: proposed
+column: complete
+status: archived
 created: 2026-12-27T05:34:08+0100
-updated: 2027-01-02T12:30:24+0100
+updated: 2027-01-02T12:47:37+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
 min-approval-requirement: user
-approved: false
+approved: true
+approval-judge: user
+approval-datetime: 2027-01-02T12:45:57+0100
 ---
 
 # Keep the text around private keys and credentials
@@ -40,3 +42,10 @@ Issue 12 of the plugin repository: hiding a private key or a credential removed 
 - Pull requests 11, 17, 18, 19 and 20 are merged first.
 
 ## Approval log
+- 2027-01-02T12:45:57+0100 — APPROVED by user (min-approval-requirement: user). Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything, in answer to the question whether the owner approves these rules and the merge.
+- 2027-01-02T12:47:37+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
+
+## Acceptance checklist
+
+- [x] The owner approved the rule with the merge
+- [x] No made-up key text is shown that main hides: 17,526 documents, pieces of 12 characters and more

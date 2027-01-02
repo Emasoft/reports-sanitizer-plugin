@@ -1,10 +1,10 @@
 ---
 trdd-id: LMW9LHXZ
 title: Load private extra redaction terms from a file
-column: human_review
-status: tasked
+column: complete
+status: archived
 created: 2026-12-01T04:22:17+0100
-updated: 2026-12-25T01:12:37+0100
+updated: 2027-01-02T12:45:14+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: feature
@@ -26,6 +26,7 @@ Plugin #6. Optional UTF-8 --extra-file, one literal term per line, precedence an
 
 - 2026-12-01T04:22:17+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-25T01:12:37+0100 — column → human_review by main-agent@report-sanitizer. Finished in PR 7; waits for the owner to approve the merge.
+- 2027-01-02T12:45:14+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
 
 ## Implementation evidence
 

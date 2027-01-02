@@ -1,10 +1,10 @@
 ---
 trdd-id: AIIPFGVJ
 title: Move the tracked reports back from docs/reports to reports
-column: human_review
-status: tasked
+column: complete
+status: archived
 created: 2026-12-24T11:37:42+0100
-updated: 2026-12-25T01:12:34+0100
+updated: 2027-01-02T12:47:16+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -27,7 +27,12 @@ The .gitignore comment calls /reports/ ignored and docs/reports/ TEMPORARY until
 - 2026-12-24T11:37:42+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-24, owner (verbatim): "fix all", sent twice. Read as: finish the open issues and fix the defects found while checking them. It does not say merge, so PR 7 stays open until the owner approves.
 - 2026-12-25T00:48:55+0100 — column → human_review by main-agent@report-sanitizer. Finished and pushed; waits for the owner to approve the merge.
+- 2027-01-02T12:47:16+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
 
 ## Implementation evidence
 
 2026-12-25: done in its own branch from main, chore/tracked-reports. The pinned strict validator accepts reports/ without the ignore line.
+
+## Acceptance checklist
+
+- [x] The tracked reports stand in reports/ and the folder is not ignored

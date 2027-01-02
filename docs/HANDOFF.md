@@ -1,34 +1,14 @@
 # Handoff
 
-State on 2027-01-02, written for the Claude that continues this project from the GitHub repository alone. The old work folder and its clones are gone. Released version: 0.3.3. Nothing of the work below is merged or released.
+State on 2027-01-02, written for the Claude that continues this project from the GitHub repository alone. The old work folder and its clones are gone.
 
-## Where the code is
+**Everything is merged into `main` with pull request #25**, on the owner's order "merge everything" of 2027-01-02. That brought in the pull requests #11 and #17 to #22 and the fixes for the issues #12 to #16, #23, #24 and #26, and it approved the rules of the cards `TRDD-JTJ5SG3T` and `TRDD-Z0IDIVUU` and both hooks. The released version is still 0.3.3: **nothing of it is released.**
 
-Branch `chore/cloud-migration` holds everything: `main`, all open pull requests and the move to the new layout. Continue there, or on `main` once the owner has merged it.
+One branch is left with work that is not in `main`: `wip/canonical-pipeline`, see below. It is unfinished and must not be merged as it is.
 
-| Pull request | Branch | Content | State |
-| --- | --- | --- | --- |
-| #17 | `fix/audit-findings` | issue #14: file handling | ready |
-| #18 | `fix/audit-smaller` | issue #16: workflows, tests, documents | ready |
-| #19 | `fix/gitignore-audit` | issue #15 | ready |
-| #20 | `fix/push-scan` | issue #16: push hook scans what is pushed | ready, the owner wants to look at `git-hooks/` |
-| #11 | `feat/core-v0.4.1` | core v0.4.2 | comes in with #21; the migration branch moves the pin on to v0.4.4 |
-| #21 | `fix/text-loss` | issue #12, points 1 and 2; contains #11 and #17 to #20 | **do not merge alone**: key lines beside a label stay readable there, fixed in 3921efc on the migration branch. Rule to approve. GitGuardian is red: false alarm on a code comment in commit 50ad69f |
-| #22 | `fix/missed-secrets` | issue #13 and point 3 of #12; contains #21 | draft, 12 rules to approve. The branch on GitHub stands on the faulty commit 3d250ad: do not use it. The corrected commits are in the migration branch |
-| none | none | issue #23: decorator lines of a diff | fixed and tested in the migration branch |
+Kept on purpose: the test rows under the name `passwords`, commit c7f7c48 with split test literals in the history, and made-up secrets in the tests that are put together at run time.
 
-Merging the migration branch brings all of them in at once. Then close the pull requests and the issues #12 to #16, #23, #24 and #26.
-
-## Decisions that wait for the owner
-
-1. May `chore/cloud-migration` be merged into `main`? It includes every pull request above, so it also needs the answers below.
-2. The rule for text around keys and credentials: card `TRDD-JTJ5SG3T`.
-3. The 12 rules for missed secrets: card `TRDD-Z0IDIVUU`.
-4. The new push hook in `git-hooks/pre-push`.
-5. For #22: keep the test rows under the name `passwords`, keep commit c7f7c48 (it holds split test literals, against the rule in `CLAUDE.md`) in the history, and approve the rules before the merge, not before the pull request.
-6. The tests hold made-up secrets that are put together at run time (`"rk" + "_live_" + ...`). Twelve test files on `main` already did so. The owner was asked whether that is right and has not answered; the values went to GitHub with this migration, because the owner ordered all work to be moved there.
-
-## What a merge changes for users
+## What the next release changes for users
 
 - Exit 1 for a PATH that is itself a symbolic link, for a second hard link of a changed file, and for a file that changed while it was read. Links inside folders are only skipped.
 - `gitignore-audit` exits 3 for tracked files that are already ignored, refuses a linked `.gitignore`, and exits 128 plus the signal when it is stopped.
@@ -39,13 +19,11 @@ Merging the migration branch brings all of them in at once. Then close the pull 
 
 ## Open work, in this order
 
-1. **Issues #24 and #26: core v0.4.4.** Done in the migration branch. On 22,001 made-up lines every output line is the same as with v0.4.3 and with v0.4.2. Close both issues with the merge.
-2. **A review of the last changes.** Three independent reviews ran on issue #13 (`reports/review/`). What came after the third one had none: the separator before a dash and an at sign in JSON strings, the rule for key blocks that an earlier run masked in part (found by the review bot on #25), the end of `curl` and `docker login` lines, the lists of places for each rule (`PLACES`), extra terms with an underscore before the names, calls behind a semicolon. One known cost: a password of 4 or 5 characters before a call (`password=Sum3;Go("x")`) stays visible, as on `main`; commit 48139c8 hid it.
-3. **Whole runs of the final code** are not measured: `scripts/dev/cpu_whole_run.py`. The credential step alone took 0.35 to 0.60 times the processor time of `main` on commit 49c03f5 (50 KB, 1 MB and real files), 0.41 to 0.95 times with the new steps around it. The figures in the text of #22 come from the older commit 48139c8.
-4. **Issue 30 of secrets-shield-core:** report there when issue #13 is merged and tested. In v0.4.2 its bridge operation `jsonl` hides values behind `\n`, `\t`, `\r` and `\u003c`, except an assignment right behind `\u003c`; repaired for 0.6.0.
-5. **Publishing pipeline** in the strict CPV form: card `TRDD-NYQANK3P`, work so far on branch `wip/canonical-pipeline`. `reports/publish-review/` holds the faults found in the present `publish.py`, a CPV template. Blocked by `Emasoft/claude-plugins-validation` #400 and #409 and `Emasoft/secrets-shield-core` #37, all open on 2027-01-02.
-6. **Cards:** after the merges close the cards in `human_review` (1U5EVBSL, EJGV306W, AIIPFGVJ, LMW9LHXZ, 2SVDBTAT, 3CT5ATK4, 6YSS62CV, 7U61LEO0) and bring RBN29LYO, D1IUJ3M3 and B9TH95IR up to date.
-7. **Release:** a decision of its own. The path is in card `TRDD-D1IUJ3M3`: prepare the version on a branch, merge its pull request, then publish the reviewed commit. Never publish from an unmerged branch.
+1. **A review of the last changes.** Three independent reviews ran on issue #13 (`reports/review/`). What came after the third one had none: the separator before a dash and an at sign in JSON strings, the rule for key blocks that an earlier run masked in part (found by the review bot on #25), the end of `curl` and `docker login` lines, the lists of places for each rule (`PLACES`), extra terms with an underscore before the names, calls behind a semicolon. One known cost: a password of 4 or 5 characters before a call (`password=Sum3;Go("x")`) stays visible, as on `main`; commit 48139c8 hid it.
+2. **Whole runs of the final code** are not measured: `scripts/dev/cpu_whole_run.py`. The credential step alone took 0.35 to 0.60 times the processor time of `main` on commit 49c03f5 (50 KB, 1 MB and real files), 0.41 to 0.95 times with the new steps around it. The figures in the text of #22 come from the older commit 48139c8.
+3. **Issue 30 of secrets-shield-core:** report there that issue #13 is merged here. In v0.4.2 its bridge operation `jsonl` hides values behind `\n`, `\t`, `\r` and `\u003c`, except an assignment right behind `\u003c`; repaired for 0.6.0.
+4. **Publishing pipeline** in the strict CPV form: card `TRDD-NYQANK3P`, work so far on branch `wip/canonical-pipeline`. `reports/publish-review/` holds the faults found in the present `publish.py`, a CPV template. Blocked by `Emasoft/claude-plugins-validation` #400 and #409 and `Emasoft/secrets-shield-core` #37, all open on 2027-01-02.
+5. **Release:** a decision of its own. The path is in card `TRDD-D1IUJ3M3`: prepare the version on a branch, merge its pull request, then publish the reviewed commit. Never publish from an unmerged branch. The commands `sanitize-reports` and `shield-scan` of the owner's machine pointed into the deleted folder and come back with this release.
 
 ## Known limits
 
@@ -56,6 +34,9 @@ They are in the README under "What it redacts" and in the text of #22. The ones 
 - In `12-@app.post` (`grep -n -A`) the number is taken for the name of an address.
 - A provider key right behind a single backslash still gives a JSON line that does not parse, as on `main`.
 - A piece of a password can stay readable when it looks like a harmless URL parameter (`&SCA=`), as its name.
+- Behind a bare private-key header and a label, checksums and long random strings are hidden although they are no key, for up to 100 lines; sentences, paths, code, ids and UUIDs stay (`scripts/dev/compare_lost_text.py`). Version 0.3.3 hides all text there.
+- `compare_masked_keys.py` counts pieces of 12 characters and more; shorter pieces beside a label are not measured.
+- In an array of objects that is printed over several lines, a bare card number becomes a label without quotes.
 - Windows is not tested.
 
 ## Traps

@@ -1,10 +1,10 @@
 ---
 trdd-id: NMY0NXBR
 title: Move the development to the cloud and install the commands at session start
-column: human_review
-status: tasked
+column: complete
+status: archived
 created: 2027-01-02T11:35:46+0100
-updated: 2027-01-02T11:35:46+0100
+updated: 2027-01-02T12:47:47+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -38,3 +38,9 @@ NEXT ACTION: the owner decides on the merge into main, see docs/HANDOFF.md.
 ## Approval log
 
 - 2027-01-02T11:35:46+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2027-01-02T12:47:47+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
+
+## Acceptance checklist
+
+- [x] A fresh clone from GitHub installs and runs both commands
+- [x] No path of the old machine stands in the files outside the tests

@@ -1,10 +1,10 @@
 ---
 trdd-id: B9TH95IR
 title: Fix the findings of the plugin audit
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-12-25T17:41:27+0100
-updated: 2026-12-25T17:41:27+0100
+updated: 2027-01-02T12:47:31+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: audit
@@ -38,3 +38,9 @@ NEXT ACTION: merge pull request 11, then update 17 from main, test both together
 ## Approval log
 
 - 2026-12-25T17:41:27+0100 — MANDATE issued by main-agent@report-sanitizer (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2027-01-02T12:47:31+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
+
+## Acceptance checklist
+
+- [x] Issues 12 to 16 have a fix with tests in pull request 25
+- [x] 1,525 tests pass and strict validation has no blocking finding

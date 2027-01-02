@@ -2,7 +2,7 @@
 
 Claude Code plugin `reports-sanitizer` (repository `Emasoft/reports-sanitizer-plugin`, Python project name `report-sanitizer`). It hides secrets, private paths and names in text report files with a plain script, no LLM. This repository is the only source of the project: everything needed to develop it is tracked here.
 
-**Start here:** read [docs/HANDOFF.md](docs/HANDOFF.md). It holds the state of every pull request, the decisions that wait for the owner, and the next steps. Keep it current: change it in the same commit as the work it describes.
+**Start here:** read [docs/HANDOFF.md](docs/HANDOFF.md). It holds the state of the work, the open tasks in order, the known limits and the traps. Keep it current: change it in the same commit as the work it describes.
 
 ## Layout
 

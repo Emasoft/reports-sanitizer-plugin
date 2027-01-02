@@ -1,15 +1,17 @@
 ---
 trdd-id: Z0IDIVUU
 title: Hide the secrets and names that stay visible
-column: proposal
-status: proposed
+column: complete
+status: archived
 created: 2026-12-27T04:52:23+0100
-updated: 2026-12-27T15:28:12+0100
+updated: 2027-01-02T12:47:43+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
 min-approval-requirement: user
-approved: false
+approved: true
+approval-judge: user
+approval-datetime: 2027-01-02T12:46:01+0100
 ---
 
 # Hide the secrets and names that stay visible
@@ -49,3 +51,11 @@ Values without a digit or under 8 characters in the new forms, $name1, <...> wit
 - The owner approves the rules.
 
 ## Approval log
+- 2027-01-02T12:46:01+0100 — APPROVED by user (min-approval-requirement: user). Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything, in answer to the question whether the owner approves these rules and the merge.
+- 2027-01-02T12:47:43+0100 — COMPLETE by user. Merged with pull request 25 on the owner's order of 2027-01-02 (verbatim): merge everything.
+
+## Acceptance checklist
+
+- [x] The owner approved the twelve rules with the merge
+- [x] No made-up value is shown that main hides, 6,000 in each of four scripts
+- [x] The credential step takes less processor time than on main
