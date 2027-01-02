@@ -12,12 +12,12 @@ Branch `chore/cloud-migration` holds everything: `main`, all open pull requests 
 | #18 | `fix/audit-smaller` | issue #16: workflows, tests, documents | ready |
 | #19 | `fix/gitignore-audit` | issue #15 | ready |
 | #20 | `fix/push-scan` | issue #16: push hook scans what is pushed | ready, the owner wants to look at `git-hooks/` |
-| #11 | `feat/core-v0.4.1` | core v0.4.2 | comes in with #21 |
+| #11 | `feat/core-v0.4.1` | core v0.4.2 | comes in with #21; the migration branch moves the pin on to v0.4.3 |
 | #21 | `fix/text-loss` | issue #12, points 1 and 2; contains #11 and #17 to #20 | ready, rule to approve. GitGuardian is red: false alarm on a code comment in commit 50ad69f |
 | #22 | `fix/missed-secrets` | issue #13 and point 3 of #12; contains #21 | draft, 12 rules to approve. The branch on GitHub stands on the faulty commit 3d250ad: do not use it. The corrected commits are in the migration branch |
 | none | none | issue #23: decorator lines of a diff | fixed and tested in the migration branch |
 
-Merging the migration branch brings all of them in at once. Then close the pull requests and the issues #12 to #16 and #23.
+Merging the migration branch brings all of them in at once. Then close the pull requests and the issues #12 to #16, #23 and #24.
 
 ## Decisions that wait for the owner
 
@@ -39,7 +39,7 @@ Merging the migration branch brings all of them in at once. Then close the pull 
 
 ## Open work, in this order
 
-1. **Issue #24: core v0.4.3.** The pin is at v0.4.2. This plugin runs the core only with bun, and the fault is in Node 20 and 22, so nothing is broken here. Move the pin (`CLAUDE.md` has the command), run the suite, answer on the issue.
+1. **Issue #24: core v0.4.3.** Done in the migration branch. Only three Slack patterns changed their spelling, the output is the same. Close the issue with the merge.
 2. **A review of the last changes.** Three independent reviews ran on issue #13 (`reports/review/`). What came after the third one had none: the separator before a dash and an at sign in JSON strings, the end of `curl` and `docker login` lines, the lists of places for each rule (`PLACES`), extra terms with an underscore before the names, calls behind a semicolon. One known cost: a password of 4 or 5 characters before a call (`password=Sum3;Go("x")`) stays visible, as on `main`; commit 48139c8 hid it.
 3. **Whole runs of the final code** are not measured: `scripts/dev/cpu_whole_run.py`. The credential step alone took 0.35 to 0.60 times the processor time of `main` on commit 49c03f5 (50 KB, 1 MB and real files), 0.41 to 0.95 times with the new steps around it. The figures in the text of #22 come from the older commit 48139c8.
 4. **Issue 30 of secrets-shield-core:** report there when issue #13 is merged and tested. In v0.4.2 its bridge operation `jsonl` hides values behind `\n`, `\t`, `\r` and `\u003c`, except an assignment right behind `\u003c`; repaired for 0.6.0.

@@ -4,7 +4,7 @@ title: Import a reviewed Core tag with coverage fixes
 column: blocked
 status: tasked
 created: 2026-12-01T04:22:19+0100
-updated: 2026-12-24T11:08:41+0100
+updated: 2027-01-02T12:02:12+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: infra
@@ -37,3 +37,4 @@ Validator check (2026-12-01T06:53:43+0100): error-level validation still reports
 - 2026-12-01T05:45:12+0100 — column → blocked. No reviewed Core tag covers the agreed cases; v0.1.2 remains the newest verified tag. Upstream issues #7, #8, and #9 remain open.
 - 2026-12-11T17:23:01+0100 — OWNER ORDER (verbatim): "use the most up to date secrets-shield-core and publish". Target is core tag v0.2.1. Vendored and staged, not committed: UBS refuses 20 critical findings in vendor/secrets-shield-core/core/tests/patterns.test.ts; waiting for the owner.
 - 2026-12-11T21:48:38+0100 — OWNER (verbatim): "go on", answering: commit the vendored core with UBS in advisory mode for that one commit, push the branch, merge PR #7 once its checks pass, run publish.py on main.
+- 2027-01-02T12:10:00+0100 — note by main-agent@report-sanitizer: the pin moved to v0.4.3 (cee0b37) on branch chore/cloud-migration for issue #24. Output unchanged on 18,300 made-up lines and 88 texts of this repository; 1,595 tests of the core pass.
