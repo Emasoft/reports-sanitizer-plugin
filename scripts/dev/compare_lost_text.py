@@ -62,5 +62,5 @@ for start, head in STARTS.items():
         print(
             f"{start:22} {version}: hidden of 120 per kind: {({kind: n for kind, n in counts.items() if n}) or 'none'}"
         )
-for *_, shield, _ in versions:
-    shield.close()
+for version_parts in versions:
+    version_parts[2].close()
