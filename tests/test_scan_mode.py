@@ -16,7 +16,7 @@ import pytest
 # keeps its own copy because the tests are standalone modules with no shared helper module.
 SUBPROCESS_TIMEOUT_S = 300
 
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 
 # Fake values, assembled at runtime so no scanner flags this test file itself. One value per layer of the tool.
 SHIELD_ONLY = "sk_" + "live_" + "A1b2C3d4E5f6G7h8I9j0K1l2"  # a family only the shield core knows (stripe shape)

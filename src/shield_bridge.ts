@@ -10,8 +10,8 @@
 // WHY every error message is fixed text and never the exception's own message: JSON.parse quotes a fragment of the input in its
 // message, and that message travels to the caller's stderr, so it could carry a secret.
 
-import { redactAll } from './vendor/secrets-shield-core/core/pipeline.ts'
-import type { Pass, PassOptions } from './vendor/secrets-shield-core/core/pipeline.ts'
+import { redactAll } from '../vendor/secrets-shield-core/core/pipeline.ts'
+import type { Pass, PassOptions } from '../vendor/secrets-shield-core/core/pipeline.ts'
 
 const SECRETS_PASSES: ReadonlySet<Pass> = new Set<Pass>(['secrets'])
 const CARDS_PASSES: ReadonlySet<Pass> = new Set<Pass>(['secrets', 'cards'])

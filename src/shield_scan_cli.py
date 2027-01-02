@@ -20,7 +20,7 @@ import tomllib
 from pathlib import Path
 
 # WHY resolve(): a symlink install (ln -s .../shield_scan_cli.py ~/.local/bin/shield-scan) must still find the repo, its pyproject.toml and scan.ts.
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 SCAN = ROOT / "vendor" / "secrets-shield-core" / "scan" / "scan.ts"
 PYPROJECT = ROOT / "pyproject.toml"
 

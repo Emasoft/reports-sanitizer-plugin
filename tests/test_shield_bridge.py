@@ -17,8 +17,8 @@ import pytest
 SUBPROCESS_TIMEOUT_S = 300
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "sanitize_reports.py"
-BRIDGE = ROOT / "shield_bridge.ts"
+SCRIPT = ROOT / "src" / "sanitize_reports.py"
+BRIDGE = ROOT / "src" / "shield_bridge.ts"
 
 # Fake secrets, assembled at runtime so no scanner flags this test file itself. Shapes come from vendor/secrets-shield-core/core/rules/*.ts.
 FAMILIES = {

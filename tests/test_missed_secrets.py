@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "sanitize_reports.py"
+SCRIPT = ROOT / "src" / "sanitize_reports.py"
 _spec = importlib.util.spec_from_file_location("sanitize_reports", SCRIPT)
 assert _spec is not None and _spec.loader is not None
 sr = importlib.util.module_from_spec(_spec)
@@ -774,7 +774,7 @@ def test_the_place_lists_miss_no_match() -> None:
     # Pieces that put a match in the middle of a name, a quote, an escape, an encoded text or beside a letter that ignore-case matching folds.
     glue = ["", "", " ", chr(10), chr(10) + "  ", "_", "-", "x", "9", '"', "'", BS, BS + '"', BS * 2 + '"', "|", "| ", "**", "%", "%2F", "%40", ":", "=", ",", ";", "&", "set-", "sk-", "DB_", "\u00e9", "\u017f", "\u0130", "\ue000"]
     shapes = [[shape.replace("{}", FAKE) for shape in texts] for texts in PLACED.values()]
-    rng = random.Random(22)
+    rng = random.Random(22)  # nosec B311 - test data, never a secret
     hits = dict.fromkeys(rules, 0)
     for _ in range(4000):
         ends = [rng.choice((chr(10), "", rng.choice(glue) + rng.choice(glue))) for _ in range(rng.randint(2, 5))]

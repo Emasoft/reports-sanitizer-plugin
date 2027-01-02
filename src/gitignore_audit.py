@@ -6,7 +6,7 @@
 # WHY this header: its scan child shield_scan_cli.py needs 3.12; a stock macOS python3 (3.9) died on it with ModuleNotFoundError and exit 1, which that command defines as "findings".
 """gitignore-audit: lists files the .gitignore of a git repo should cover and appends the patterns the user picks by number.
 
-Usage: uv run --no-project gitignore_audit.py [--repo PATH] [--json] [--apply SELECTION [--expect ID]] [--no-secret-scan]
+Usage: uv run --no-project src/gitignore_audit.py [--repo PATH] [--json] [--apply SELECTION [--expect ID]] [--no-secret-scan]
 Candidates are files git does not ignore (tracked, and untracked-not-ignored) that match a private or generated class (CLASS_TABLE),
 plus untracked files in which the vendored secrets-shield scanner finds a secret (exact-path patterns; only the path and the kind are shown).
 SELECTION: `all`, numbers and ranges to include (`1,3,5-7`), or one `!` followed by numbers and ranges to leave out (`--apply '!2,4'` = every row but 2 and 4). Always quote it: an unquoted `!` is history expansion in an interactive zsh or bash.
@@ -36,8 +36,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-SCAN_CLI = ROOT / "shield_scan_cli.py"
+SCAN_CLI = Path(__file__).resolve().parent / "shield_scan_cli.py"
 
 # WHY timeouts: a hung git or scanner child would hang the caller (a skill run) forever. Git answers in seconds; the scan only sees capped files.
 GIT_TIMEOUT_S = 60

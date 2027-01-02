@@ -17,7 +17,7 @@ import pytest
 SUBPROCESS_TIMEOUT_S = 300
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "gitignore_audit.py"
+SCRIPT = ROOT / "src" / "gitignore_audit.py"
 SKILL = ROOT / "skills" / "gitignore-audit" / "SKILL.md"
 
 # Fake value, assembled at runtime so no scanner flags this test file itself.

@@ -19,6 +19,8 @@ on:
       - 'agents/**'
       - 'skills/**'
       - 'scripts/**'
+      - 'src/**'
+      - 'hooks/**'
 
 env:
   MARKETPLACE_OWNER: 'Emasoft'

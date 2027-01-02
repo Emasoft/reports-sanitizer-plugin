@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "sanitize_reports.py"
+SCRIPT = ROOT / "src" / "sanitize_reports.py"
 SCAN = ROOT / "vendor" / "secrets-shield-core" / "scan" / "scan.ts"
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 from sanitize_reports import LEGACY_KINDS, MARKER_SPAN, SHIELD_MARKER_SOURCE
 
 # WHY a timeout on every child process: pytest has no timeout configured here, so a child that hangs would hang the

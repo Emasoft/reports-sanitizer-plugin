@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-BRIDGE = ROOT / "shield_bridge.ts"
+BRIDGE = ROOT / "src" / "shield_bridge.ts"
 
 
 def test_long_backslash_run_before_a_home_is_rewritten_in_linear_time() -> None:

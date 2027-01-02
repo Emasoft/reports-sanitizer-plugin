@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("sanitize_reports_errors", ROOT / "sanitize_reports.py")
+_spec = importlib.util.spec_from_file_location("sanitize_reports_errors", ROOT / "src" / "sanitize_reports.py")
 assert _spec is not None and _spec.loader is not None
 sr = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sr)

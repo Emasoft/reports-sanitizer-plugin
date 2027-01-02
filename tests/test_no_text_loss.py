@@ -18,7 +18,7 @@ from urllib.parse import quote
 import pytest
 
 SUBPROCESS_TIMEOUT_S = 300
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 _spec = importlib.util.spec_from_file_location("sanitize_reports", SCRIPT)
 assert _spec is not None and _spec.loader is not None
 sr = importlib.util.module_from_spec(_spec)

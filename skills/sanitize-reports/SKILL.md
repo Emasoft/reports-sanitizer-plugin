@@ -22,12 +22,12 @@ Both use the same secrets-shield engine as ai-maestro-janitor, vendored from Ema
 ## Instructions
 
 1. Pick the target: a file, a folder (recursed, symlinks not followed, `.git` skipped, folder or file), or text on stdin. A path that is itself a symbolic link is an error (exit 1): give the real path. With no path the script sanitizes `<git toplevel of the current folder>/reports`.
-2. Check first without writing: `uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" --scan <path>`. Exit 3 means at least one file would change.
-3. Redact in place: `uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" <path>...`. Writes are atomic, keep the file mode, and a rerun normally changes nothing; if `--scan` still reports a finding right after a run, run it once more (text glued to a hidden place can need a second run).
-4. Filter a stream: `<command> | uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" --stdin > out.txt`. The redacted text goes to stdout, the report to stderr. `--stdin` takes no path.
+2. Check first without writing: `uv run "${CLAUDE_PLUGIN_ROOT}/src/sanitize_reports.py" --scan <path>`. Exit 3 means at least one file would change.
+3. Redact in place: `uv run "${CLAUDE_PLUGIN_ROOT}/src/sanitize_reports.py" <path>...`. Writes are atomic, keep the file mode, and a rerun normally changes nothing; if `--scan` still reports a finding right after a run, run it once more (text glued to a hidden place can need a second run).
+4. Filter a stream: `<command> | uv run "${CLAUDE_PLUGIN_ROOT}/src/sanitize_reports.py" --stdin > out.txt`. The redacted text goes to stdout, the report to stderr. `--stdin` takes no path.
 5. Machine-readable report: add `--json` (counts and kinds only, never a value; skipped files in a `skipped` list of `{"path", "reason"}`, present only when there are some). Not allowed with `--stdin` in write mode.
 6. Options: `--dry-run` (report, write nothing), `--extra TERM` (repeatable, extra terms to hide), `--user NAME` and `--host NAME` (replace the detected account and host names), `--group ssh-login` (opt-in: hide the user of `user@host` on ssh/scp/rsync lines), `--group uuid` (opt-in: hide UUID-shaped ids such as session and message ids). `SANITIZE_REPORTS_EXTRA` takes comma-separated extra terms. `--extra-file FILE` (repeatable, every file is loaded) combines file terms with `--extra` and the environment entries. Use a private UTF-8 file outside the repository and report inputs, with one literal term per line; outer whitespace is trimmed and blank lines are skipped. An unreadable or non-UTF-8 file, an invalid term, or a file with no term (empty or blank lines only) exits 2 before any report is processed, without printing the private path or terms. Only the file path goes in the command arguments. Environment terms stay out of the sanitizer’s command arguments but can still be exposed by inline shell history, environment inspection, or inheritance by child processes. With `--extra-file`, every term (identities and `--extra` too) is bounded only on an edge where the term starts or ends with a letter, digit or `_` (`alpha-` hides the start of `alpha-beta`); the terms run in rounds until the text stops changing, and a text not settled after 8 rounds is a file error (exit 1, nothing written). The other rules run before the extra terms and can rewrite a part of one (user `john`: the term `John Smith` becomes `USER Smith`; a home path in a term becomes `~`), so as a last step the rewritten form of each term is hidden too, as `[REDACTED]`. When extra terms were given, a PATH that does not exist is named by its number, not its text. Known limits: a term is rewritten on its own, and its surroundings in a text can change the result, so some leftovers may stay (`<name>/plan` in `/home/<name>/plan` leaves `~/plan`): read the result. Two overlapping extra terms are not merged (`ab-cd` and `cd-ef` on `ab-cd-ef` leave `-ef`).
-7. Scan a folder for secrets: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" [scan.ts options] [root]`. With no root it scans the current folder; `--out PATH` must be outside any git work tree. Options are documented in the header of `vendor/secrets-shield-core/scan/scan.ts`.
+7. Scan a folder for secrets: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/shield_scan_cli.py" [scan.ts options] [root]`. With no root it scans the current folder; `--out PATH` must be outside any git work tree. Options are documented in the header of `vendor/secrets-shield-core/scan/scan.ts`.
 8. Review what matters by hand before publishing: the script cannot see secrets without a recognisable shape. A private-key header that is only mentioned, and the text after it, stays; a cut key is hidden with the key-like lines after it. The other parameters of a URL stay after a hidden value, but only those with a harmless name (`page`, `redirect_uri`) keep their own value; a second secret without a digit stays visible there under such a name, and in a kept link or behind a kept closing tag. A value without a digit or under 8 characters stays in the newer forms, and the part of a password after a comma can stay visible; README.md lists the limits.
 9. Know the file limits: invisible joiners in emoji, Persian and Indic text become visible `<U+...>` marks; a rewrite keeps the file mode but not extended attributes, ACLs or the owner; only the first 8 KB decide whether a file is binary; a file another program still writes to is not supported (a file that changed while it was read is left alone, exit 1); a file with a second hard link is redacted under the given name only and reported (exit 1), because the other name keeps the old text.
 
@@ -46,16 +46,16 @@ Both use the same secrets-shield engine as ai-maestro-janitor, vendored from Ema
 
 ```bash
 # Does the reports folder hold anything to redact?
-uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" --scan reports/
+uv run "${CLAUDE_PLUGIN_ROOT}/src/sanitize_reports.py" --scan reports/
 
 # Redact a final report before committing it
-uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" reports/cpv/20261126_120000+0100-audit.md
+uv run "${CLAUDE_PLUGIN_ROOT}/src/sanitize_reports.py" reports/cpv/20261126_120000+0100-audit.md
 
 # Redact a command output on the fly
-git log -5 | uv run "${CLAUDE_PLUGIN_ROOT}/sanitize_reports.py" --stdin
+git log -5 | uv run "${CLAUDE_PLUGIN_ROOT}/src/sanitize_reports.py" --stdin
 
 # Scan a project folder for leaked secrets
-uv run --no-project "${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py" /path/to/project
+uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/shield_scan_cli.py" /path/to/project
 ```
 
 ## Resources

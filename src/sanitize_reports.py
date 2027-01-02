@@ -479,12 +479,16 @@ AUTHORIZATION = re.compile(
     r"(?P<pre>(?<![A-Za-z0-9])authorization(?:\\*+[\"\x27])?[ \t]*+[:=][ \t]*+(?:\\*+[\"\x27])?(?:token|basic)[ \t]++)" rf"(?P<val>{VALUE_CHAR}{{8,}}+)",
     re.IGNORECASE,
 )
+COMMANDS = (
+    "chown", "cp", "date", "diff", "docker", "grep", "id", "install", "mkdir", "nc", "patch", "podman",
+    "ps", "scp", "sort", "ssh", "tar", "touch", "unzip",
+)
 # The rest of a command line. It ends at a line end and at an escaped line break.
 # WHY only before a known command: any other sign can stand in a password, in a quoted argument or in prose.
 # WHY a blank, a closing quote or the end behind the name: ;id=5 and ;sort=asc are parts of an address or of a form.
 NEXT_COMMAND = (
     r"(?:&&|\|{1,2}|;)(?=[ \t]*+(?:sudo[ \t]++)?"
-    r"(?:chown|cp|date|diff|docker|grep|id|install|mkdir|nc|patch|podman|ps|scp|sort|ssh|tar|touch|unzip)(?:[ \t]|\Z|\\*+[\"\x27`]))"
+    rf"(?:{'|'.join(COMMANDS)})(?:[ \t]|\Z|\\*+[\"\x27`]))"
 )
 LINE_REST = r"(?:[^\r\n\\]++|\\(?![nr])|\\[nr](?=\\*+\"))*+"
 CURL_LINE = re.compile(rf"(?<![\w-])curl(?![\w-]){LINE_REST}")

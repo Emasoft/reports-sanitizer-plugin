@@ -13,7 +13,7 @@ from pathlib import Path
 # keeps its own copy because the tests are standalone modules with no shared helper module.
 SUBPROCESS_TIMEOUT_S = 300
 
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 
 # Every fake secret is joined at run time so no whole credential-shaped literal sits in this file.
 DCKR_PAT = "dckr_" + "pat_" + "Ab3" * 9

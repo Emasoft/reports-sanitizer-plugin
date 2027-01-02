@@ -19,10 +19,10 @@ The tool lists files that git does not ignore for you: an untracked file ignored
 
 ## Instructions
 
-1. List the candidates: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" [--repo PATH]`. Exit 3 means the list is not empty; exit 0 means "nothing to add", stop there.
+1. List the candidates: `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/gitignore_audit.py" [--repo PATH]`. Exit 3 means the list is not empty; exit 0 means "nothing to add", stop there.
 2. Show the numbered list to the user exactly as printed. Do not summarize, reorder or renumber it.
 3. Ask: "type the numbers to add, or ! followed by the numbers to leave out" (`all`, `1,3,5-7`, `!2,4`). Wait for the answer. Never apply without an answer.
-4. Apply exactly the answer, with the same `--repo` and flags as step 1 so the numbers match, the list id from the last line of step 1 as `--expect`, and the answer always in single quotes (an unquoted `!` is history expansion in zsh and bash): `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" [--repo PATH] --apply '<answer>' --expect <list id>`. Exit 2 with "the list changed" means the repo changed since step 1: go back to step 1. Report the appended lines.
+4. Apply exactly the answer, with the same `--repo` and flags as step 1 so the numbers match, the list id from the last line of step 1 as `--expect`, and the answer always in single quotes (an unquoted `!` is history expansion in zsh and bash): `uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/gitignore_audit.py" [--repo PATH] --apply '<answer>' --expect <list id>`. Exit 2 with "the list changed" means the repo changed since step 1: go back to step 1. Report the appended lines.
 5. If the output carries `git -C <top level> rm --cached -- <path>` lines (after `--apply`, or in the list under an "already ignored but tracked" row), those files are already tracked and ignoring them does not untrack them. Show the lines and ask a second time whether to run them. Run each line only if the user confirms; the script never runs them.
 6. `--json` prints the list as JSON; `--no-secret-scan` skips the scanner.
 
@@ -43,17 +43,17 @@ A `.gitignore` that is a symbolic link, also a dangling one, is refused with exi
 
 ```bash
 # List what the .gitignore of the current repo misses
-uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py"
+uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/gitignore_audit.py"
 
 # Add rows 1, 3 and 5 to 7
-uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" --apply '1,3,5-7'
+uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/gitignore_audit.py" --apply '1,3,5-7'
 
 # Add everything except rows 2 and 4 (single quotes: the ! must not reach the shell)
-uv run --no-project "${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py" --apply '!2,4'
+uv run --no-project "${CLAUDE_PLUGIN_ROOT}/src/gitignore_audit.py" --apply '!2,4'
 ```
 
 ## Resources
 
-- `${CLAUDE_PLUGIN_ROOT}/gitignore_audit.py`: the script; its class table is the `CLASS_TABLE` constant.
-- `${CLAUDE_PLUGIN_ROOT}/shield_scan_cli.py`: the scanner wrapper used for the secret check.
+- `${CLAUDE_PLUGIN_ROOT}/src/gitignore_audit.py`: the script; its class table is the `CLASS_TABLE` constant.
+- `${CLAUDE_PLUGIN_ROOT}/src/shield_scan_cli.py`: the scanner wrapper used for the secret check.
 - `${CLAUDE_PLUGIN_ROOT}/tests/test_gitignore_audit.py`: the tests.
