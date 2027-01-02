@@ -70,35 +70,36 @@ def shown(keys, text):
     return sum(key[i : i + 12] in text for key in keys for i in range(len(key) - 11))
 
 
-modules = []
+versions = []
 for clone in (old, new):
     module = load(clone)
-    module.shield = module.Shield(shutil.which("bun"))
-    module.rules = module.build_rules((["synthuser"], ["synthhost"], []), ())
-    modules.append(module)
+    versions.append(
+        (module, module.Shield(shutil.which("bun")), module.build_rules((["synthuser"], ["synthhost"], []), ()))
+    )
 
 
-def clean(module, text):
-    return module.sanitize_text(text, module.rules, module.shield, "abcdefabcdef")[0]
+def clean(version, text):
+    module, shield, rules = version
+    return module.sanitize_text(text, rules, shield, "abcdefabcdef")[0]
 
 
 count = worse = better = unstable = 0
 end = time.time() + seconds
 while time.time() < end:
     source, secrets = document()
-    before, after = (clean(module, source) for module in modules)
+    before, after = (clean(version, source) for version in versions)
     count += 1
     if shown(secrets, after) > shown(secrets, before):
         worse += 1
         if worse <= 5:
             print("MORE SHOWN", repr(source))
     better += shown(secrets, after) < shown(secrets, before)
-    if clean(modules[1], after) != after:
+    if clean(versions[1], after) != after:
         unstable += 1
         if unstable <= 3:
             print("A SECOND RUN CHANGES", repr(source))
-for module in modules:
-    module.shield.close()
+for _, shield, _ in versions:
+    shield.close()
 print(
     f"seed {seed}: {count} documents; more key text shown only by the new version: {worse}; less: {better}; changed by a second run: {unstable}"
 )
