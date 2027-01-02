@@ -81,7 +81,7 @@ uvx ruff check --config .ruff.toml .
 uvx mypy --ignore-missing-imports src/sanitize_reports.py
 uvx bandit -c .bandit.yml -r src scripts/dev
 npx --yes cspell --no-progress --config .cspell.json "**/*.md" "src/**" "tests/**"
-scripts/dev/check_branch.sh origin/main HEAD     # everything on fresh clones, with strict CPV validation
+scripts/dev/check_branch.sh origin/main HEAD     # all of it on fresh clones, with strict CPV validation and Checkov
 ```
 
 - The temp folder of the suite must not lie inside a git repository: nine tests fail there.

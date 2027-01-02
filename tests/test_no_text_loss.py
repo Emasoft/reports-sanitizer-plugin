@@ -616,3 +616,43 @@ def test_key_step_is_linear(unit: str) -> None:
 def test_credential_step_is_linear(unit: str) -> None:
     rules = [r for r in sr.build_rules(([], [], []), ()).pre if r[0] == "cred"]
     assert_linear(lambda size: sr.apply_rules(f"x (?token={VALUE}&" + unit * (size // len(unit)) + ")", rules))
+
+
+@pytest.mark.parametrize("label", [LABEL, "[JANITOR-REDACTED:private-key]", "[REDACTED TOKEN]"])
+@pytest.mark.parametrize("closed", [True, False])
+@pytest.mark.parametrize("shape", ["label first", "label between", "two labels", "label, empty line", "cut line first", "cut last line", "only a short line left"])
+def test_a_key_that_was_masked_in_part_is_hidden(clean: Clean, label: str, closed: bool, shape: str) -> None:
+    """A label inside a key block stands for some of its lines. It ended the block once, and the lines behind it stayed readable."""
+    a, b, c, last = body()
+    lines = {
+        "label first": [label, a, b, last],
+        "label between": [a, label, b, c],
+        "two labels": [label, label, a, last],
+        "label, empty line": [label, "", a, last],
+        "cut line first": [a[:30] + label + a[50:], b, last],
+        "cut last line": [a, b[:14] + label + b[30:44]],
+        "only a short line left": [label, last],
+    }[shape]
+    block = [begin(), *lines, *([end()] if closed else [])]
+    for text in ("\n".join(["before", *block, "", "The server started.", ""]), json.dumps({"t": "\n".join([*block, "", "The server started."])})):
+        out = clean(text)
+        assert not [line for line in (a, b, c, last) for i in range(len(line) - 11) if line[i : i + 12] in out]
+        assert "The server started." in out
+
+
+def test_text_behind_a_label_and_behind_a_mentioned_header_stays(clean: Clean) -> None:
+    for text in (f"{LABEL}\nThe server started.\nuser42 logged in\n", f"see {begin()} in the docs\nsome text\n{LABEL}\nmore text 123\n", f"{begin()}\n{LABEL}\nordinary words here\n"):
+        assert clean(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Report:\n[\n  {},\n  5\n]\n", "Report:\n[\n  {},\n  5\n]\n"),
+        ('```json\n"cards": [\n  {}\n],\n```\n', '```json\n"cards": [\n  {}\n],\n```\n'),
+    ],
+)
+def test_a_card_in_a_printed_array_becomes_a_string(clean: Clean, text: str, expected: str) -> None:
+    assert clean(text.replace("{}", "4" + "1" * 15)) == expected.replace("{}", '"[REDACTED CARD]"')
+    # No array: one of the lines is no element.
+    assert clean("list [\n" + "4" + "1" * 15 + ",\nno json\n]\n") == "list [\n[REDACTED CARD],\nno json\n]\n"

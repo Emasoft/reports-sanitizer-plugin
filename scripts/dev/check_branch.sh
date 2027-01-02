@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every check before a push, on fresh clones: strict CPV validation, the full suite, and the comparisons of two versions.
+# Every check before a push, on fresh clones: strict CPV validation, the secret scan of Checkov, the full suite, and the comparisons of two versions.
 # Usage: scripts/dev/check_branch.sh [OLD_REF [NEW_REF]]   (default: origin/main and HEAD; only committed work is checked)
 # WHY fresh clones: CPV judges untracked files too, and it fetches the baseline of the vendored core from the GitHub address of origin.
 set -u
@@ -32,6 +32,11 @@ echo "work folder: $work"
 	cd "$work/new" && uv run --extra dev --with pytest-xdist pytest -q -p no:cacheprovider -n auto >"$work/suite.txt" 2>&1
 	echo $? >"$work/suite.exit"
 ) &
+(
+	# WHY these options: CI scans every file for secrets, and a plain checkov run does not.
+	cd "$work/cpv" && uvx checkov -d . --framework secrets --enable-secret-scan-all-files --compact --quiet >"$work/checkov.txt" 2>&1
+	echo $? >"$work/checkov.exit"
+) &
 wait
 grep "^SUMMARY: CRITICAL=" "$work/cpv.txt"
 tail -n 1 "$work/suite.txt"
@@ -43,6 +48,7 @@ compare() { # NAME ARGUMENT...
 	python3 "$here/$name.py" "$@" >"$work/$name.txt" 2>&1
 	echo $? >"$work/$name.exit"
 }
+compare compare_masked_keys "$work/old" "$work/new" 1 40 &
 for name in compare_fuzz compare_strict compare_two_values compare_random compare_markup; do
 	compare "$name" "$work/old" "$work/new" 1 &
 done

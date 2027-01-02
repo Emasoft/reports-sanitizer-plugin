@@ -1046,6 +1046,17 @@ def quote_bare_cards(text: str, kinds: list[str], nonce: str) -> str:
         # A whole record, or one member of an object that is printed over several lines.
         if marker.search(line) and (is_json(line) or is_json("{" + line.strip().removesuffix(",") + "}")):
             lines[i] = quote(line)
+    # The elements of an array that is printed over several lines: every line between [ and ] has to be one.
+    first: int | None = None
+    for i, line in enumerate(lines):
+        bare = line.strip()
+        if first is not None and bare.startswith("]"):
+            lines[first:i] = [quote(element) for element in lines[first:i]]
+            first = None
+        elif first is not None and not is_json("[" + bare.removesuffix(",") + "]"):
+            first = None
+        if bare.endswith("["):
+            first = i + 1
     return "\n".join(lines)
 
 
@@ -1302,7 +1313,9 @@ def apply_rules(text: str, rules: list[Rule]) -> tuple[str, Counter[str]]:
 # Private keys (guard_keys). WHY here and not left to the core or to PEM: both hide from a header to a footer or to the end of the text, so a report that only
 # mentions a header lost everything after it. Here the text after a header must look like key material to be hidden, and a header that is only mentioned is parked,
 # so the core never sees it. The header takes every header the core or PEM takes.
-KEY_HEADER = re.compile(r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?)-----|\[REDACTED PRIVATE KEY\]")
+KEY_HEADER = re.compile(r"-----BEGIN ([A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?)-----")
+# WHY not the label [REDACTED PRIVATE KEY] too: a header ends the key before it. In a block that was masked in part the label stands for some of the
+# lines, and the lines behind it stayed visible.
 # WHY the lookbehind: without it every backslash of a long run would scan the rest of the run.
 KEY_BREAK = re.compile(r"\r\n|[\r\n\u2028\u2029]|(?<!\\)\\+(?:r\\+n|[rn])")
 # Base64 characters as JSON writers escape them; what a copy from a web page or a terminal leaves inside a line (shown by neutralize_controls) is ignored.
@@ -1446,6 +1459,13 @@ def read_key_line(line: str, known: list[Affixes | None]) -> KeyLine:
     return best
 
 
+def masked_piece(line: str) -> bool:
+    """Whether a line whose labels were taken out holds nothing but pieces of key text. WHY: a key line that an earlier run cut in two is too short for
+    the other tests."""
+    pieces = line.split()
+    return all(KEY_CONTENT.fullmatch(piece) for piece in pieces) and any(not named(piece) for piece in pieces)
+
+
 def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, int]]:
     """The spans to hide for one header, up to the next header (limit). A span that starts at the header hides it; no such span: it is only mentioned."""
     # WHY + 5: a footer and the next header can share their dashes.
@@ -1469,6 +1489,7 @@ def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, in
     last = head.end()  # the end of its last line with key text
     clean = True  # every line so far is a key line
     seen = written = learned = False  # key text was seen, any text was seen, a line was read only by the text around it
+    inside = False  # a label stands in the open part, so what follows it can be the rest of the key
     empty = gap = reached = 0  # reached: the number of the last line with key text
     tail: tuple[int, int] | None = None  # the key-like lines at the end of the region
 
@@ -1489,11 +1510,16 @@ def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, in
                 read, learned = KeyLine(""), True
         if read.kind == "body" and (run := KEY_RUN.search(line)):
             known[0] = key_affixes(line[: run.start()], line[run.end() :])
-        # A label written by an earlier run stands for key text only inside a key: before it, the second run would hide more than the first.
-        if PROTECT.search(text, a, b) and not (seen or KEY_RUN.search(line)):
-            read = KeyLine("other")
-        elif not read.kind and PROTECT.search(text, a, b):
-            read = KeyLine("body")
+        if PROTECT.search(text, a, b):
+            if (start is not None or ((seen or inside) and gap <= KEY_GAP_MAX)) and masked_piece(line):
+                read = KeyLine("body", material=True)
+            # A label written by an earlier run stands for key text only inside a key: before it, the second run would hide more than the first. A footer
+            # says that the lines up to it are the key.
+            elif not (seen or stop >= 0 or KEY_RUN.search(line)):
+                read = KeyLine("other")
+                inside = inside or start is not None
+            elif not read.kind:
+                read = KeyLine("body")
         foreign = read.kind == "other" or (read.kind == "info" and seen)
         clean = clean and not foreign
         if foreign and (start is not None or "-----BEGIN " in text[a:b]):
@@ -1511,8 +1537,8 @@ def key_region(text: str, head: re.Match[str], limit: int) -> list[tuple[int, in
             gap += 1
         elif start is None:
             # WHY 40 before any key text was seen: a shorter run after a mentioned header can be an id. After key text, a short line is the end of the key.
-            near = seen and gap <= KEY_GAP_MAX
-            if read.pure >= 40 or (seen and read.material) or (near and read.odd):
+            near = (seen or inside) and gap <= KEY_GAP_MAX
+            if read.pure >= 40 or ((seen or inside) and read.material) or (near and read.odd):
                 start, last, seen, empty, gap, tail, reached = a, b, True, 0, 0, None, i
             elif (cut := KEY_CUT.match(text, a, b)) and (
                 # An equals sign right before the end of the string is padding too.
@@ -1583,8 +1609,6 @@ def guard_keys(text: str, nonce: str) -> tuple[str, list[str | None], int]:
         return f"[JANITOR-REDACTED:rs{nonce}k{len(kept) - 1}]"
 
     for i, head in enumerate(marks):
-        if head.group(1) is None:
-            continue
         spans = key_region(text, head, marks[i + 1].start() if i + 1 < len(marks) else len(text))
         mentioned = not spans or spans[0][0] != head.start()
         for start, end in [head.span(), *spans] if mentioned else spans:
