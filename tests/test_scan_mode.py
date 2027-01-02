@@ -16,7 +16,7 @@ import pytest
 # keeps its own copy because the tests are standalone modules with no shared helper module.
 SUBPROCESS_TIMEOUT_S = 300
 
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 
 # Fake values, assembled at runtime so no scanner flags this test file itself. One value per layer of the tool.
 SHIELD_ONLY = "sk_" + "live_" + "A1b2C3d4E5f6G7h8I9j0K1l2"  # a family only the shield core knows (stripe shape)
@@ -26,12 +26,16 @@ VALUES = (SHIELD_ONLY, PYTHON_ONLY, EXTRA_TERM)
 FINDING_TEXT = f"stripe {SHIELD_ONLY} mail {PYTHON_ONLY} project {EXTRA_TERM} end\n"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
     e.update(env or {})
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_clean_file_exits_0(tmp_path: Path) -> None:

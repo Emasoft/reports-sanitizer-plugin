@@ -21,7 +21,7 @@ import pytest
 # keeps its own copy because the tests are standalone modules with no shared helper module.
 SUBPROCESS_TIMEOUT_S = 300
 
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 # Loaded in-process only for the exhaustive terms-file fixpoint check, which would need about 1,500 subprocess runs otherwise.
 _spec = importlib.util.spec_from_file_location("sanitize_reports", SCRIPT)
 assert _spec is not None and _spec.loader is not None
@@ -75,7 +75,9 @@ def run(
 def sanitize(tmp_path: Path, content: str, *args: str, env: dict[str, str] | None = None) -> str:
     f = tmp_path / "report.md"
     f.write_text(content, encoding="utf-8")
-    res = run(*args, str(f), env=env)
+    # WHY: with the detected names, an account or host called like a word of a fixture fails the test on that machine only.
+    identity = [part for flag, name in (("--user", SYNTH_USER), ("--host", HOST)) if flag not in args for part in (flag, name)]
+    res = run(*identity, *args, str(f), env=env)
     assert res.returncode == 0, res.stderr
     return f.read_text(encoding="utf-8")
 
@@ -191,6 +193,29 @@ def test_c_unquoted_values_still_hidden_as_before(tmp_path: Path) -> None:
     assert out == "secret=[REDACTED]\npassword=[REDACTED]\napi_key=[REDACTED]\n"
 
 
+@pytest.mark.parametrize("name", ["password", "session_key", "API_TOKEN", "cookie"])
+def test_no_part_of_an_unquoted_value_stays_behind_the_marker(tmp_path: Path, name: str) -> None:
+    """The core ends a value at some signs; the rest of the password must not stay readable, in the middle and at the end of a line."""
+    values = ["Zq7" + "Lm4Xw" + sign + "uz9" + "SSk2M" for sign in "&|<>#()[]{}!$%*+/?@^~`" + chr(92)]
+    want = f"use {name}=[REDACTED] now\n{name}=[REDACTED]\n" * len(values)
+    out = sanitize(tmp_path, "".join(f"use {name}={value} now\n{name}={value}\n" for value in values))
+    assert out == want
+    assert sanitize(tmp_path, out) == want
+
+
+def test_what_closes_around_a_value_stays(tmp_path: Path) -> None:
+    value = "Zq7" + "Lm4Xw9Kt2"
+    text = f"call (password={value}) and [password={value}], then {{password={value}}}\n"
+    assert sanitize(tmp_path, text) == text.replace(value, "[REDACTED]")
+
+
+def test_a_label_and_json_behind_a_value_stay_whole(tmp_path: Path) -> None:
+    value = "Zq7" + "Lm4Xw9Kt2"
+    line = json.dumps({"t": f"password={value}&x[REDACTED TOKEN] \"password={value}&uz9\" end", "n": 1})
+    out = sanitize(tmp_path, line + "\n")
+    assert json.loads(out) == {"t": "password=[REDACTED][REDACTED TOKEN] \"password=[REDACTED]\" end", "n": 1}
+
+
 def test_c_call_after_key_is_hidden(tmp_path: Path) -> None:
     """Rule c: a function call after token = is redacted like any value (TRDD-W8HNAI93)."""
     out = sanitize(tmp_path, "token = getToken2(x)\n")
@@ -243,6 +268,34 @@ def test_e_emails(tmp_path: Path) -> None:
     src = "a@gmail.com 713559+Emasoft@users.noreply.github.com noreply@anthropic.com me@example.com x@example.org actions/checkout@v4\n"
     out = sanitize(tmp_path, src)
     assert out == "[REDACTED EMAIL] 713559+Emasoft@users.noreply.github.com noreply@anthropic.com me@example.com x@example.org actions/checkout@v4\n"
+
+
+@pytest.mark.parametrize("line", ['+@app.post("/login")', '-@app.post("/login")', " +@router.get", "++@pytest.mark.skip", "- @app.get", "{+@app.post+}", '"-@app.post"', "`+@app.post`", "@app.get", "| +@app.post |"])
+def test_e_decorators_of_a_diff_are_no_addresses(tmp_path: Path, line: str) -> None:
+    """Issue #23: the signs of a diff before an at sign are no local part, so a patch stays as it was."""
+    src = f'@@ -1,2 +1,2 @@\n{line}\n+def login(): ...\n'
+    assert sanitize(tmp_path, src) == src
+
+
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        ("+ann@corp.io", "[REDACTED EMAIL]"),
+        ("-1@corp.io", "[REDACTED EMAIL]"),
+        ("ann+@corp.io", "[REDACTED EMAIL]"),
+        ("_@corp.io", "[REDACTED EMAIL]"),
+        ("+_@corp.io", "[REDACTED EMAIL]"),
+        # Not at the start of a word: hidden as before.
+        ("\u00e9-@corp.io", "\u00e9[REDACTED EMAIL]"),
+        ("//-@corp.io", "//[REDACTED EMAIL]"),
+        ("ann@corp.io-@corp.io", "[REDACTED EMAIL][REDACTED EMAIL]"),
+        # The address behind the decorator is seen now.
+        ("+@app.post ann@corp.io", "+@app.post [REDACTED EMAIL]"),
+    ],
+)
+def test_e_addresses_beside_signs_stay_hidden(tmp_path: Path, src: str, expected: str) -> None:
+    """Only an at sign with nothing but + and - before it, at the start of a word, is left alone."""
+    assert sanitize(tmp_path, src + "\n") == expected + "\n"
 
 
 def test_f_project_root_and_plugin_paths_stay(tmp_path: Path) -> None:
@@ -370,7 +423,7 @@ def test_extra_file_rejects_overlapping_report_input(tmp_path: Path, selection: 
         selected = selected_dir / "alias.md"
         os.link(terms, selected)
 
-    result = run("--extra-file", str(terms), str(report), str(selected), cwd=tmp_path)
+    result = run("--extra-file", str(terms), *IDENTITY, str(report), str(selected), cwd=tmp_path)
 
     assert result.returncode == 2
     assert result.stdout == ""
@@ -389,7 +442,7 @@ def test_extra_file_rejects_terms_file_as_stdin(tmp_path: Path) -> None:
     terms.write_bytes(original)
 
     with terms.open("rb") as source:
-        result = run("--stdin", "--extra-file", str(terms), stdin=source.fileno())
+        result = run("--stdin", "--extra-file", str(terms), *IDENTITY, stdin=source.fileno())
 
     assert result.returncode == 2
     assert result.stdout == ""
@@ -897,10 +950,12 @@ def test_idempotent(tmp_path: Path) -> None:
     """A second run changes nothing."""
     f = tmp_path / "r.md"
     f.write_text(f"{HOME}/x {FAKE_SECRETS[0]} a@gmail.com password=hunter2hunter2 \"token\": \"abcdefgh12\" {USER}\n")
-    first = run(str(f))
+    with f.open("a", encoding="utf-8") as handle:
+        handle.write(f"by {SYNTH_USER}\n")
+    first = run(*IDENTITY, str(f))
     assert "1 files" in first.stdout
     snapshot = f.read_bytes()
-    second = run(str(f))
+    second = run(*IDENTITY, str(f))
     assert "changed 0 files" in second.stdout
     assert f.read_bytes() == snapshot
 
@@ -940,12 +995,12 @@ def test_mode_preserved(tmp_path: Path) -> None:
 def test_stdout_never_leaks(tmp_path: Path) -> None:
     """Neither stdout nor stderr contains any matched value."""
     f = tmp_path / "r.md"
-    f.write_text("\n".join(FAKE_SECRETS) + f"\n{HOME}/x a@gmail.com {USER}\n")
-    res = run(str(f))
+    f.write_text("\n".join(FAKE_SECRETS) + f"\n{HOME}/x a@gmail.com {SYNTH_USER}\n")
+    res = run(*IDENTITY, str(f))
     out = res.stdout + res.stderr
     for s in [*FAKE_SECRETS, "a@gmail.com", HOME]:
         assert s not in out
-    assert USER not in out.replace(str(tmp_path), "")
+    assert SYNTH_USER not in out.replace(str(tmp_path), "")
 
 
 def test_false_positives_untouched(tmp_path: Path) -> None:
@@ -953,7 +1008,7 @@ def test_false_positives_untouched(tmp_path: Path) -> None:
     src = "tokens: 37,911\nversion 1.2.3 and v14.0.0\n/Users/Shared/x\nthe risk-assessment-of-things-in-general-use\nhttps://example.com/home/page\n"
     f = tmp_path / "r.md"
     f.write_text(src)
-    res = run(str(f))
+    res = run("--user", SYNTH_USER, "--host", HOST, str(f))
     assert f.read_text() == src
     assert "changed 0 files" in res.stdout
 
@@ -999,7 +1054,7 @@ def test_default_path_is_git_reports(tmp_path: Path) -> None:
     (tmp_path / "reports").mkdir()
     f = tmp_path / "reports" / "r.md"
     f.write_text(f"/opt/proj/a {HOME}/b\n")
-    res = run(cwd=tmp_path)
+    res = run(*IDENTITY, cwd=tmp_path)
     assert res.returncode == 0, res.stderr
     assert f.read_text() == "/opt/proj/a ~/b\n"
 

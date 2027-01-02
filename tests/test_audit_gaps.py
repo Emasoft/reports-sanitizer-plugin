@@ -13,7 +13,7 @@ from pathlib import Path
 # keeps its own copy because the tests are standalone modules with no shared helper module.
 SUBPROCESS_TIMEOUT_S = 300
 
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 
 # Every fake secret is joined at run time so no whole credential-shaped literal sits in this file.
 DCKR_PAT = "dckr_" + "pat_" + "Ab3" * 9
@@ -28,11 +28,15 @@ NPM_LETTERS = "Kd" * 16
 NPM_ENV = "${" + "NPM_TOKEN" + "}"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str) -> subprocess.CompletedProcess[str]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], capture_output=True, text=True, env=e, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def sanitize(tmp_path: Path, text: str, *flags: str) -> str:

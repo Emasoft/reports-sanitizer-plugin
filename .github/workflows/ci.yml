@@ -33,8 +33,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -350,7 +348,8 @@ jobs:
       - name: Run the Bun tests of the pinned core
         if: matrix.group == 1
         working-directory: core-upstream
-        run: bun test
+        # WHY only these folders: they hold the tests of what ships here. The tests in tools/ build the package of the core and need its dev packages.
+        run: bun test core scan
 
   test-gate:
     # Aggregate gate that produces the bare "Test" required-status-check

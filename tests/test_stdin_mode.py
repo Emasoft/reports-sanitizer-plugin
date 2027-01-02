@@ -13,7 +13,7 @@ from pathlib import Path
 # keeps its own copy because the tests are standalone modules with no shared helper module.
 SUBPROCESS_TIMEOUT_S = 300
 
-SCRIPT = Path(__file__).resolve().parent.parent / "sanitize_reports.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "sanitize_reports.py"
 
 # Fake values, assembled at runtime so no scanner flags this test file itself.
 SHIELD_ONLY = "sk_" + "live_" + "A1b2C3d4E5f6G7h8I9j0K1l2"  # a family only the shield core knows (stripe shape)
@@ -22,11 +22,15 @@ CARD = "4" + "111" + " 1111" + " 1111" + " 1111"  # Luhn-valid, Visa prefix, 16 
 FINDING_TEXT = f"stripe {SHIELD_ONLY} mail {PYTHON_ONLY} end\n"
 
 
+# WHY fixed names: with the detected ones, an account or host called like a word of a fixture fails the tests on that machine only.
+FIXED_NAMES = ("--user", "synthuser", "--host", "synthhost")
+
+
 def run(*args: str, stdin: bytes, cwd: Path | None = None) -> subprocess.CompletedProcess[bytes]:
     e = dict(os.environ)
     e.pop("CLAUDE_PROJECT_DIR", None)
     e.pop("SANITIZE_REPORTS_EXTRA", None)
-    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
+    return subprocess.run([sys.executable, str(SCRIPT), *FIXED_NAMES, *args], input=stdin, capture_output=True, env=e, cwd=cwd, check=False, timeout=SUBPROCESS_TIMEOUT_S)
 
 
 def test_a_write_mode_redacts_stdout_and_reports_on_stderr(tmp_path: Path) -> None:

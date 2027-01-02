@@ -1,0 +1,17 @@
+{
+  "description": "Links the commands sanitize-reports and shield-scan into ~/.local/bin",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/install_commands.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

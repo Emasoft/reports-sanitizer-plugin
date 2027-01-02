@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "sanitize-reports" / "SKILL.md"
 # WHY only these top folders: they are the repo-relative roots the skill points at; other text in backticks is commands or flags.
-PATH_ROOTS = ("scripts/", "vendor/", "skills/", "tests/")
+PATH_ROOTS = ("src/", "scripts/", "vendor/", "skills/", "tests/")
 
 
 def test_frontmatter_has_name_and_description() -> None:
@@ -24,7 +24,7 @@ def test_frontmatter_has_name_and_description() -> None:
 
 
 def test_named_repo_paths_exist() -> None:
-    """Every scripts/, vendor/, skills/ or tests/ path the skill names in backticks exists in the repo."""
+    """Every src/, scripts/, vendor/, skills/ or tests/ path the skill names in backticks exists in the repo."""
     text = SKILL.read_text(encoding="utf-8")
     named = {m.removeprefix("${CLAUDE_PLUGIN_ROOT}/") for m in re.findall(r"`([^`\s]+)`", text)}
     paths = sorted(p for p in named if p.startswith(PATH_ROOTS))

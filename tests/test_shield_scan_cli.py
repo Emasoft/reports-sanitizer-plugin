@@ -19,7 +19,7 @@ import pytest
 SUBPROCESS_TIMEOUT_S = 300
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "shield_scan_cli.py"
+SCRIPT = ROOT / "src" / "shield_scan_cli.py"
 
 # Fake values, assembled at runtime so no scanner flags this test file itself.
 SHIELD_ONLY = "sk_" + "live_" + "A1b2C3d4E5f6G7h8I9j0K1l2"  # a family the shield core knows (stripe shape)
@@ -101,7 +101,8 @@ def test_an_empty_argument_exits_2_and_writes_nothing(tmp_path: Path, args: list
 
 def test_a_copy_without_scan_ts_exits_2(tmp_path: Path) -> None:
     """A copy of the wrapper with no vendor/secrets-shield-core/scan/scan.ts beside it exits 2 with its own message, not 4."""
-    copy = tmp_path / "shield_scan_cli.py"
+    copy = tmp_path / "src" / "shield_scan_cli.py"
+    copy.parent.mkdir()
     shutil.copy(SCRIPT, copy)
     res = subprocess.run([sys.executable, str(copy)], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT_S)
     assert res.returncode == 2
@@ -112,7 +113,8 @@ def test_a_copy_without_scan_ts_exits_2(tmp_path: Path) -> None:
 @needs_bun
 def test_an_unreadable_pyproject_exits_2_not_1(tmp_path: Path) -> None:
     """With no pyproject.toml beside the wrapper it exits 2 with a fixed message: a traceback would exit 1, which means findings."""
-    copy = tmp_path / "shield_scan_cli.py"
+    copy = tmp_path / "src" / "shield_scan_cli.py"
+    copy.parent.mkdir()
     shutil.copy(SCRIPT, copy)
     (tmp_path / "vendor" / "secrets-shield-core" / "scan").mkdir(parents=True)
     (tmp_path / "vendor" / "secrets-shield-core" / "scan" / "scan.ts").write_text("", encoding="utf-8")
