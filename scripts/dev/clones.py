@@ -11,7 +11,7 @@ from types import ModuleType
 
 NAMES = ["--user", "synthuser", "--host", "synthhost"]
 # No run may touch the vault of the person who starts it.
-os.environ["SECRETS_SHIELD_VAULT_DIR"] = tempfile.mkdtemp()
+VAULT = tempfile.mkdtemp()
 
 
 def script(clone: str) -> str:
@@ -40,6 +40,7 @@ def run_text(clone: str, text: str, names: list[str] | None = None) -> str:
         input=text,
         capture_output=True,
         text=True,
+        env={**os.environ, "SECRETS_SHIELD_VAULT_DIR": VAULT},
         timeout=900,
         check=False,
     )

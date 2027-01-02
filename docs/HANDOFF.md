@@ -66,4 +66,5 @@ They are in the README under "What it redacts" and in the text of #22. The ones 
 - A commit on a loaded machine can take ten minutes in the gate. Read the new HEAD afterwards: the exit code of a command chain says nothing about the commit.
 - `PLACES` in `sanitize_reports.py` lists where a match of each rule can begin. A new word in a pattern needs its place there, or values stay visible. `test_the_place_lists_miss_no_match` checks it.
 - The `jsonl` form matters: a word behind `\n` in a JSON string is glued to the letter `n`. `add_separators` and `drop_separators` handle it.
+- `tests/test_drive_guard_timing.py` measures wall time and can fail on a loaded machine. Repeat it alone before you look for a fault.
 - Long lines: every pattern has to stay linear. `tests/test_regex_linear_time.py` and `scripts/dev/worst_case_speed.py`.

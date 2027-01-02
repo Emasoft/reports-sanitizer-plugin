@@ -31,7 +31,7 @@ Done on branch chore/cloud-migration:
 - The sources stand in src/, the scripts in scripts/. vendor/ stays in the root folder: it is the pinned copy of another project.
 - hooks/hooks.json runs scripts/install_commands.sh at each new session. Design: links and not copies, because both scripts find the core beside their own resolved path; a link is replaced only when it is broken or points to another version of this plugin; a foreign file and a working link to a clone stay; the script never fails a session. Tests in tests/test_install_commands.py.
 - CLAUDE.md and docs/HANDOFF.md hold the state, the setup, the checks and the pending decisions. The plugin has no compiled binaries; CLAUDE.md says so and how they would be built.
-- The comparison scripts that found leaks stand in scripts/dev/.
+- The comparison scripts that found leaks stand in scripts/dev/, one merged report of the three reviews in reports/review/.
 
 NEXT ACTION: the owner decides on the merge into main, see docs/HANDOFF.md.
 
