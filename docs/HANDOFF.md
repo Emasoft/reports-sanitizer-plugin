@@ -13,7 +13,7 @@ Branch `chore/cloud-migration` holds everything: `main`, all open pull requests 
 | #19 | `fix/gitignore-audit` | issue #15 | ready |
 | #20 | `fix/push-scan` | issue #16: push hook scans what is pushed | ready, the owner wants to look at `git-hooks/` |
 | #11 | `feat/core-v0.4.1` | core v0.4.2 | comes in with #21; the migration branch moves the pin on to v0.4.4 |
-| #21 | `fix/text-loss` | issue #12, points 1 and 2; contains #11 and #17 to #20 | ready, rule to approve. GitGuardian is red: false alarm on a code comment in commit 50ad69f |
+| #21 | `fix/text-loss` | issue #12, points 1 and 2; contains #11 and #17 to #20 | **do not merge alone**: key lines beside a label stay readable there, fixed in 3921efc on the migration branch. Rule to approve. GitGuardian is red: false alarm on a code comment in commit 50ad69f |
 | #22 | `fix/missed-secrets` | issue #13 and point 3 of #12; contains #21 | draft, 12 rules to approve. The branch on GitHub stands on the faulty commit 3d250ad: do not use it. The corrected commits are in the migration branch |
 | none | none | issue #23: decorator lines of a diff | fixed and tested in the migration branch |
 
