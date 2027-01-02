@@ -4,7 +4,7 @@ title: Keep the text around private keys and credentials
 column: proposal
 status: proposed
 created: 2026-12-27T05:34:08+0100
-updated: 2026-12-27T07:58:02+0100
+updated: 2027-01-02T12:30:24+0100
 current-owner: main-agent@report-sanitizer
 created-by: main-agent@report-sanitizer
 task-type: bugfix
@@ -21,6 +21,7 @@ Issue 12 of the plugin repository: hiding a private key or a credential removed 
 1. A private-key header that is only mentioned stays, with all the text after it.
 2. After a real header, the key and the lines that look like key text are hidden, up to 100 lines after the last such line. Foreign lines in between stay.
 3. Behind an unquoted credential these stay: a closing bracket, backtick or bold mark whose opener stands right before the name, a closing HTML tag, a name=value parameter of a URL query, and the end of a Markdown link. Of the text behind the tag only more tags and words without a digit stay. A parameter stays only when its name is made of words; its value stays only when each word of the name is on a short list of harmless ones (page, sort, redirect_uri, utm_source, token_type) and its value holds no digit, or is one number of at most three digits or a date, and holds no mail address or home folder, also when these are encoded. A name that is not made of words is hidden with its value. A link address stays only when what follows its host obeys the same rule; otherwise the whole address is hidden. Everything else up to the next space, quote, comma or semicolon is hidden with the credential.
+- A label inside a key block stands for some of its lines and does not end the block: the lines beside it are hidden. Text after a label that stands alone, or after a header that is only mentioned, stays.
 
 ## Limits to tell the owner
 

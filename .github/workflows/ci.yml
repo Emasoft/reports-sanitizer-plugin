@@ -348,7 +348,8 @@ jobs:
       - name: Run the Bun tests of the pinned core
         if: matrix.group == 1
         working-directory: core-upstream
-        run: bun test
+        # WHY only these folders: they hold the tests of what ships here. The tests in tools/ build the package of the core and need its dev packages.
+        run: bun test core scan
 
   test-gate:
     # Aggregate gate that produces the bare "Test" required-status-check
