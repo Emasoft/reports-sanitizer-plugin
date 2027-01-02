@@ -846,3 +846,10 @@ def test_review_three_long_lines_are_read_once(text: str) -> None:
     start = time.process_time()
     sr.apply_rules(text, rules)
     assert time.process_time() - start < 5.0
+
+
+@pytest.mark.parametrize("line", ["+@app.post('/login')", "-@app.post('/login')", "+-@app.get", "@app.get", "- item", "--- a/x.py"])
+def test_decorators_of_a_diff_stay_in_a_json_string(clean: Cleaner, line: str) -> None:
+    """Issue #23 in a transcript: the letter of the escape before the line is no part of an address."""
+    text = json.dumps({"patch": f"@@ -1 +1 @@\n{line}\n\t{line}\nann@corp.io"})
+    assert json.loads(clean(text)) == {"patch": f"@@ -1 +1 @@\n{line}\n\t{line}\n[REDACTED EMAIL]"}

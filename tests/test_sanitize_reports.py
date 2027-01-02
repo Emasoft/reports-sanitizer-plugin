@@ -270,6 +270,34 @@ def test_e_emails(tmp_path: Path) -> None:
     assert out == "[REDACTED EMAIL] 713559+Emasoft@users.noreply.github.com noreply@anthropic.com me@example.com x@example.org actions/checkout@v4\n"
 
 
+@pytest.mark.parametrize("line", ['+@app.post("/login")', '-@app.post("/login")', " +@router.get", "++@pytest.mark.skip", "- @app.get", "{+@app.post+}", '"-@app.post"', "`+@app.post`", "@app.get", "| +@app.post |"])
+def test_e_decorators_of_a_diff_are_no_addresses(tmp_path: Path, line: str) -> None:
+    """Issue #23: the signs of a diff before an at sign are no local part, so a patch stays as it was."""
+    src = f'@@ -1,2 +1,2 @@\n{line}\n+def login(): ...\n'
+    assert sanitize(tmp_path, src) == src
+
+
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        ("+ann@corp.io", "[REDACTED EMAIL]"),
+        ("-1@corp.io", "[REDACTED EMAIL]"),
+        ("ann+@corp.io", "[REDACTED EMAIL]"),
+        ("_@corp.io", "[REDACTED EMAIL]"),
+        ("+_@corp.io", "[REDACTED EMAIL]"),
+        # Not at the start of a word: hidden as before.
+        ("\u00e9-@corp.io", "\u00e9[REDACTED EMAIL]"),
+        ("//-@corp.io", "//[REDACTED EMAIL]"),
+        ("ann@corp.io-@corp.io", "[REDACTED EMAIL][REDACTED EMAIL]"),
+        # The address behind the decorator is seen now.
+        ("+@app.post ann@corp.io", "+@app.post [REDACTED EMAIL]"),
+    ],
+)
+def test_e_addresses_beside_signs_stay_hidden(tmp_path: Path, src: str, expected: str) -> None:
+    """Only an at sign with nothing but + and - before it, at the start of a word, is left alone."""
+    assert sanitize(tmp_path, src + "\n") == expected + "\n"
+
+
 def test_f_project_root_and_plugin_paths_stay(tmp_path: Path) -> None:
     """Rule f: a project-root path, its Claude slug and a plugin-cache path stay as written."""
     root = "/opt/proj"

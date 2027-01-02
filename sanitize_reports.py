@@ -95,6 +95,11 @@ CRED_ESCAPED = re.compile(
     re.IGNORECASE,
 )
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
+# A decorator in a diff (+@app.post, -@app.post): the core reads the signs before the at sign as the local part of an address (issue #23).
+# WHY only where the signs start a word: behind a slash, a colon, a label or a letter they can be the end of a login or of a name with another alphabet.
+# A separator of add_separators starts a word too (\n+@app.post in a JSON string).
+NO_ADDRESS = re.compile(r"(?<![^\s\"\x27`(\[{|>\ue000-\uf8ff])[+-]++@")
+NOT_FOR_EMAIL = re.compile(f"{PROTECT.pattern}|{NO_ADDRESS.pattern}")
 # WHY search the fixed separator first: an unbounded scheme prefix can backtrack quadratically on long dotted chains, a cap can miss long schemes,
 # and a lookbehind was tested and stopped hiding the credential. Scan backward instead: scheme runs are disjoint between separators, and login
 # candidates cannot scan across a second separator because slash ends them. This preserves the ASCII scheme and Unicode word-boundary grammar.
@@ -939,6 +944,7 @@ RULES_AFTER_CRED: list[tuple[str, re.Pattern[str], Callable[[re.Match[str]], str
 JSON_STRING = re.compile(r"\"(?:[^\"\\\x00-\x1f]++|\\.)*+(?P<close>\"?)")
 # A word of the rules whose first letter is also that of an escape (\t, \n, \b), right behind a backslash.
 CUT_WORD = re.compile(r"\\(?:token|npm_|bearer)", re.IGNORECASE)
+DASH_DECORATOR = re.compile(r"[+-]++@")
 JSON_ESCAPE = re.compile(r"\\(?:u(?P<code>[0-9a-fA-F]{4})|(?P<char>.))")
 
 
@@ -980,7 +986,9 @@ def add_separators(text: str) -> tuple[str, str]:
         # A Stripe key right behind a backslash (rk_live_): the core has to see its first letter.
         if m.group("char") == "r" and m.string.startswith(("k_live_", "k_test_"), m.end()):
             return m.group(0)
-        return m.group(0) + sep if boundary and after and (after.isalnum() or after in "_@+.") else m.group(0)
+        # A dash only before an at sign (\n-@app.post of a diff): a list or a rule of dashes needs no separator.
+        starts = after.isalnum() or after in "_@+." or (after == "-" and DASH_DECORATOR.match(m.string, m.end()) is not None)
+        return m.group(0) + sep if boundary and after and starts else m.group(0)
 
     out = in_json_strings(text, lambda found: JSON_ESCAPE.sub(escape, found))
     return (out, sep) if len(out) != len(text) else (text, "")
@@ -2069,7 +2077,8 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
     pre_done, counts = apply_rules(hide_rests(restored, kinds, nonce), rules.pre)
     # WHY the email pass is a shield op run here and no longer a Python regex rule (TRDD-L1I0FP5T step B): the email rule is shared with the live shield, so the address grammar lives in the core only. It runs exactly where the old EMAIL rule ran (after the cred and url rules, so a url password is already a label; before the home op and the identity terms), which keeps the --group ssh-login output as it was.
     # The labels and the markers already in the text are swapped for sentinels again, as for the first call, so a literal marker in a report is never relabelled. The op hides git clone addresses too (rule G off), so this tool hides nothing less than the Python rule did.
-    emailed, email_hits = hide_emails(PROTECT.sub(protect, pre_done), shield)
+    # NO_ADDRESS goes the same way: the op then sees no at sign there, and the signs come back with the labels.
+    emailed, email_hits = hide_emails(NOT_FOR_EMAIL.sub(protect, pre_done), shield)
     for kind, n in email_hits.items():
         # Fail fast, as for the home op: the email op reports only email.
         if kind != "email":
