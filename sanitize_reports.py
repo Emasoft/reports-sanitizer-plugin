@@ -91,6 +91,10 @@ CRED_ESCAPED = re.compile(
     re.IGNORECASE,
 )
 PROTECT = re.compile(r"\[JANITOR-REDACTED:[A-Za-z0-9_-]+\]|\[REDACTED(?: [A-Z0-9][A-Z0-9 ]*)?\]")
+# A decorator in a diff (+@app.post, -@app.post): the core reads the signs before the at sign as the local part of an address (issue #23).
+# WHY only where the signs start a word: behind a slash, a colon, a label or a letter they can be the end of a login or of a name with another alphabet.
+NO_ADDRESS = re.compile(r"(?<![^\s\"\x27`(\[{|>])[+-]++@")
+NOT_FOR_EMAIL = re.compile(f"{PROTECT.pattern}|{NO_ADDRESS.pattern}")
 # WHY search the fixed separator first: an unbounded scheme prefix can backtrack quadratically on long dotted chains, a cap can miss long schemes,
 # and a lookbehind was tested and stopped hiding the credential. Scan backward instead: scheme runs are disjoint between separators, and login
 # candidates cannot scan across a second separator because slash ends them. This preserves the ASCII scheme and Unicode word-boundary grammar.
@@ -724,7 +728,8 @@ def sanitize_text(text: str, rules: Rules, shield: Shield, nonce: str, *, file_t
     pre_done, counts = apply_rules(restored, rules.pre)
     # WHY the email pass is a shield op run here and no longer a Python regex rule (TRDD-L1I0FP5T step B): the email rule is shared with the live shield, so the address grammar lives in the core only. It runs exactly where the old EMAIL rule ran (after the cred and url rules, so a url password is already a label; before the home op and the identity terms), which keeps the --group ssh-login output as it was.
     # The labels and the markers already in the text are swapped for sentinels again, as for the first call, so a literal marker in a report is never relabelled. The op hides git clone addresses too (rule G off), so this tool hides nothing less than the Python rule did.
-    emailed, email_hits = shield.email(PROTECT.sub(protect, pre_done))
+    # NO_ADDRESS goes the same way: the op then sees no at sign there, and the signs come back with the labels.
+    emailed, email_hits = shield.email(NOT_FOR_EMAIL.sub(protect, pre_done))
     for kind, n in email_hits.items():
         # Fail fast, as for the home op: the email op reports only email.
         if kind != "email":
