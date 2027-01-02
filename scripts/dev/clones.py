@@ -3,12 +3,15 @@
 import importlib.util
 import os
 import random
+import string
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from types import ModuleType
 
+# The characters of made-up values, without the ones that look alike.
+LETTERS = "".join(c for c in string.ascii_letters + string.digits if c not in "loIO01")
 NAMES = ["--user", "synthuser", "--host", "synthhost"]
 # No run may touch the vault of the person who starts it.
 VAULT = tempfile.mkdtemp()

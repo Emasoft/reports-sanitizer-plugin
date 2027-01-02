@@ -3,10 +3,9 @@
 import sys
 from collections import Counter
 
-from clones import random_source, run_lines
+from clones import LETTERS, random_source, run_lines
 
 old, new, *seeds = sys.argv[1:]
-LETTERS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 SIGNS = "|<>()[]{}!$%*+/?@^~:=.-_"
 FIRST = ["password", "token", "api_key", "secret", "access_token", "session_key", "client_secret"]
 SECOND = [

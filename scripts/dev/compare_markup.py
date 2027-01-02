@@ -4,11 +4,10 @@ import json
 import sys
 from collections import Counter
 
-from clones import random_source, run_lines
+from clones import LETTERS, random_source, run_lines
 
 old, new, seed = sys.argv[1], sys.argv[2], int(sys.argv[3])
 rng = random_source(seed)
-LETTERS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 SIGNS = "&|<>#()[]{}!$%*+/?@^~`\\:=.-_"
 NAMES = [
     "password",

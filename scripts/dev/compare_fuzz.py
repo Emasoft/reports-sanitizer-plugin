@@ -4,10 +4,9 @@ import json
 import sys
 from urllib.parse import quote
 
-from clones import random_source, run_lines
+from clones import LETTERS, random_source, run_lines
 
 old, new, *seeds = sys.argv[1:]
-LETTERS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 BITS = [
     "&",
     "=",

@@ -11,10 +11,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from clones import random_source, run_lines, script
+from clones import LETTERS, random_source, run_lines, script
 
 old, new, *seeds = sys.argv[1:]
-LETTERS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 SIGNS = "&|<>#()[]{}!$%*+/?@^~`\\:=.-_,;"
 NAMES = [
     "password",
