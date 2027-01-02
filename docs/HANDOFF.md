@@ -2,7 +2,7 @@
 
 State on 2027-01-02, written for the Claude that continues this project from the GitHub repository alone. The old work folder and its clones are gone.
 
-**Everything is merged into `main` with pull request #25**, on the owner's order "merge everything" of 2027-01-02. That brought in the pull requests #11 and #17 to #22 and the fixes for the issues #12 to #16, #23, #24 and #26, and it approved the rules of the cards `TRDD-JTJ5SG3T` and `TRDD-Z0IDIVUU` and both hooks. The released version is still 0.3.3: **nothing of it is released.**
+**Everything is merged into `main` with pull request #25**, on the owner's order "merge everything" of 2027-01-02. That brought in the pull requests #11 and #17 to #22 and the fixes for the issues #12 to #16, #23, #24 and #26, and it approved the rules of the cards `TRDD-JTJ5SG3T` and `TRDD-Z0IDIVUU` and both hooks. No release was made: the last tag is 0.3.3. **But the marketplace entry names no tag, so a new install takes `main` as it is, under the version number 0.3.3.** An installed copy sees no update, because the number did not change. So treat `main` as public, and make the release soon.
 
 One branch is left with work that is not in `main`: `wip/canonical-pipeline`, see below. It is unfinished and must not be merged as it is.
 
@@ -21,9 +21,8 @@ Kept on purpose: the test rows under the name `passwords`, commit c7f7c48 with s
 
 1. **A review of the last changes.** Three independent reviews ran on issue #13 (`reports/review/`). What came after the third one had none: the separator before a dash and an at sign in JSON strings, the rule for key blocks that an earlier run masked in part (found by the review bot on #25), the end of `curl` and `docker login` lines, the lists of places for each rule (`PLACES`), extra terms with an underscore before the names, calls behind a semicolon. One known cost: a password of 4 or 5 characters before a call (`password=Sum3;Go("x")`) stays visible, as on `main`; commit 48139c8 hid it.
 2. **Whole runs of the final code** are not measured: `scripts/dev/cpu_whole_run.py`. The credential step alone took 0.35 to 0.60 times the processor time of `main` on commit 49c03f5 (50 KB, 1 MB and real files), 0.41 to 0.95 times with the new steps around it. The figures in the text of #22 come from the older commit 48139c8.
-3. **Issue 30 of secrets-shield-core:** report there that issue #13 is merged here. In v0.4.2 its bridge operation `jsonl` hides values behind `\n`, `\t`, `\r` and `\u003c`, except an assignment right behind `\u003c`; repaired for 0.6.0.
-4. **Publishing pipeline** in the strict CPV form: card `TRDD-NYQANK3P`, work so far on branch `wip/canonical-pipeline`. `reports/publish-review/` holds the faults found in the present `publish.py`, a CPV template. Blocked by `Emasoft/claude-plugins-validation` #400 and #409 and `Emasoft/secrets-shield-core` #37, all open on 2027-01-02.
-5. **Release:** a decision of its own. The path is in card `TRDD-D1IUJ3M3`: prepare the version on a branch, merge its pull request, then publish the reviewed commit. Never publish from an unmerged branch. The commands `sanitize-reports` and `shield-scan` of the owner's machine pointed into the deleted folder and come back with this release.
+3. **Publishing pipeline** in the strict CPV form: card `TRDD-NYQANK3P`, work so far on branch `wip/canonical-pipeline`. `reports/publish-review/` holds the faults found in the present `publish.py`, a CPV template. Blocked by `Emasoft/claude-plugins-validation` #400 and #409 and `Emasoft/secrets-shield-core` #37, all open on 2027-01-02.
+4. **Release:** a decision of its own. The path is in card `TRDD-D1IUJ3M3`: prepare the version on a branch, merge its pull request, then publish the reviewed commit. Never publish from an unmerged branch. The commands `sanitize-reports` and `shield-scan` of the owner's machine pointed into the deleted folder and come back with this release.
 
 ## Known limits
 
@@ -48,4 +47,6 @@ They are in the README under "What it redacts" and in the text of #22. The ones 
 - `PLACES` in `sanitize_reports.py` lists where a match of each rule can begin. A new word in a pattern needs its place there, or values stay visible. `test_the_place_lists_miss_no_match` checks it.
 - The `jsonl` form matters: a word behind `\n` in a JSON string is glued to the letter `n`. `add_separators` and `drop_separators` handle it.
 - `tests/test_drive_guard_timing.py` measures wall time and can fail on a loaded machine. Repeat it alone before you look for a fault.
+- CI runs `bun test core scan` in the checkout of the core, no longer all of its tests: the one in `tools/` builds the package of the core and needs its dev packages. The 1,595 library tests still run.
+- Ten branches on GitHub are merged and can go (`git branch -r --merged origin/main`). The push hook refuses to delete them; the owner can do it on the web page.
 - Long lines: every pattern has to stay linear. `tests/test_regex_linear_time.py` and `scripts/dev/worst_case_speed.py`.
